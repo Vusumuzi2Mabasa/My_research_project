@@ -1,0 +1,854 @@
+---
+title: "MODELS"
+format: html
+editor: visual
+---
+
+# Modelling
+
+```{r}
+library(survminer)
+library(survival)
+library(skimr)
+library(cmdstanr)
+library(dplyr)
+library(tidyr)
+library(janitor)
+library(brms)
+library(bayesplot)
+library(loo)
+library(tidyverse)
+```
+
+# Gene selection using the analysis of deviance
+
+```{r}
+(brms_data<- readRDS("clean_clinic1.rds"))
+```
+
+```{r}
+#brms_data1 <- brms_data |> dplyr::select(-FIGO4, -AGE_AT_INITIAL_PATHOLOGIC_DIAGNOSIS, -NEOPLASM_HISTOLOGIC_GRADE)
+
+#(anova(weibull_survreg <- survreg(Surv(time_adj, status) ~ ., data = brms_data1, dist = "weibull")))
+```
+
+```{r}
+
+names(brms_data)
+```
+
+
+# Sensitivity analysis to Check the distribution of events across histologic grades
+
+# Check if any grade perfectly predicts survival/death
+# This is causing the massive coefficients and CIs
+
+```{r}
+table(brms_data$NEOPLASM_HISTOLOGIC_GRADE, brms_data$status)
+```
+
+```{r}
+library(coxphf)
+
+firth_fit <- coxphf(
+  Surv(time_adj, status) ~ C19ORF47 + FIGO4 +
+    AGE_AT_INITIAL_PATHOLOGIC_DIAGNOSIS +NEOPLASM_HISTOLOGIC_GRADE,
+  data   = brms_data,
+  maxit  = 200,   # more iterations than default
+  maxstep = 0.5,  # smaller step size for more stable profiling
+  pl = TRUE       # ensure profile likelihood CIs are computed
+)
+
+summary(firth_fit)
+
+```
+
+```{r}
+library(dplyr)
+library(tibble)
+
+tbl <- tibble(
+  Variable = names(firth_fit$coefficients),
+  Coefficient = firth_fit$coefficients,
+  HR = exp(firth_fit$coefficients),
+  CI_lower = firth_fit$ci.lower,
+  CI_upper = firth_fit$ci.upper,
+  p_value = firth_fit$prob
+)
+
+tbl <- tbl %>%
+  mutate(
+    CI_upper = ifelse(is.na(CI_upper), Inf, CI_upper),
+    CI = ifelse(is.infinite(CI_upper),
+                paste0(round(CI_lower, 2), " – ∞"),
+                paste0(round(CI_lower, 2), " – ", round(CI_upper, 2)))
+  )
+```
+
+
+```{r}
+
+tbl <- tbl %>%
+  mutate(
+    HR = round(HR, 2),
+    p_value = signif(p_value, 3)
+  ) %>%
+  select(Variable, HR, CI, p_value)
+
+```
+
+
+```{r}
+
+library(flextable)
+
+ft <- flextable(tbl) %>%
+  set_header_labels(
+    Variable = "Variable",
+    HR = "Hazard Ratio",
+    CI = "95% CI",
+    p_value = "p-value"
+  ) %>%
+  autofit() %>%
+  theme_booktabs()
+
+```
+
+
+```{r}
+library(officer)
+
+save_as_docx(ft, path = "Supplementary_Table_Firth_Cox.docx")
+
+
+```
+
+
+```{r}
+
+
+# Combine G1 with G2 since G1 has no events
+brms_data$GRADE_COLLAPSED <- as.character(brms_data$NEOPLASM_HISTOLOGIC_GRADE)
+brms_data$GRADE_COLLAPSED[brms_data$GRADE_COLLAPSED == "G1"] <- "G1_G2"
+brms_data$GRADE_COLLAPSED[brms_data$GRADE_COLLAPSED == "G2"] <- "G1_G2"
+brms_data$GRADE_COLLAPSED <- factor(brms_data$GRADE_COLLAPSED)
+
+# Verify the new distribution
+table(brms_data$GRADE_COLLAPSED, brms_data$status)
+```
+
+```{r}
+
+
+```
+
+```{r}
+
+# Also try Cox for comparison
+cox_corrected <- coxph(Surv(time_adj, status) ~ C19ORF47 + FIGO4 + 
+                      AGE_AT_INITIAL_PATHOLOGIC_DIAGNOSIS + GRADE_COLLAPSED,
+                      data = brms_data)
+
+
+summary(cox_corrected)
+```
+
+```{r}
+
+# Required libraries
+library(ggplot2)
+library(dplyr)
+
+# Manually enter your Cox model results
+cox_results <- data.frame(
+  Variable = c("C19ORF47", "FIGO Stage II", "FIGO Stage III", "FIGO Stage IV",
+               "Age at Diagnosis", "Grade G3", "Grade High"),
+  HR       = c(1.64427, 1.70220, 2.77240, 3.92153, 1.03997, 2.31025, 4.46036),
+  lower95  = c(1.1605, 0.6879, 1.5488, 1.8678, 1.0134, 1.1326, 1.4414),
+  upper95  = c(2.330, 4.212, 4.963, 8.233, 1.067, 4.713, 13.802),
+  pvalue   = c(0.005156, 0.249843, 0.000598, 0.000305, 0.003045, 0.021324, 0.009477)
+)
+
+# Order the factors for plotting
+cox_results <- cox_results %>%
+  mutate(Variable = factor(Variable, levels = rev(Variable)),
+         logHR = log(HR),
+         signif_label = case_when(
+           pvalue < 0.001 ~ "***",
+           pvalue < 0.01 ~ "**",
+           pvalue < 0.05 ~ "*",
+           pvalue < 0.1 ~ ".",
+           TRUE ~ ""
+         ),
+         label_p = sprintf("p = %.3g %s", pvalue, signif_label)
+         )
+```
+
+
+```{r}
+# Plot
+ggplot(cox_results, aes(x = HR, y = Variable)) +
+  geom_vline(xintercept = 1, linetype = "dashed", color = "darkred") +
+  geom_point(size = 3, color = "firebrick") +
+  geom_errorbarh(aes(xmin = lower95, xmax = upper95), height = 0.2, color = "darkblue") +
+  scale_x_log10()+
+  geom_text(aes(label = label_p), hjust = 0.5, vjust=-0.8, size = 3.5) +
+  labs(
+    x = "Hazard Ratio (log scale)",
+    y = NULL,
+    title = "A",
+    subtitle = "",
+    caption = "Concordance = 0.796 (SE = 0.029)\nLR test = 61.02 on 7 df, p = 9e-11\nWald test = 58.61 on 7 df, p = 3e-10\nScore test = 71.99 on 7 df, p = 6e-13"
+  ) +
+ theme_minimal() +
+  theme(
+  plot.title      = element_text(face = "bold", size = 16, hjust = 0),
+  plot.title.position = "plot",
+  plot.subtitle   = element_text(size = 14, hjust = 0.5, color = "gray40"),
+  axis.title      = element_text(face = "bold"),
+  axis.text.y     = element_text(size = 12, hjust = 0.8),
+  axis.text.x     = element_text(size = 12),
+  
+  legend.position = "right",
+  legend.text     = element_text(size = 12),           
+  legend.title    = element_text(size = 12, face = "bold"), 
+  plot.caption    = element_text(size = 9, color = "gray50", hjust = 0),
+  plot.background = element_rect(fill = "white", color = NA)
+)
+
+```
+
+```{r}
+
+
+
+```
+
+```{r}
+
+
+
+```
+
+# Modelling
+
+# Bayesian uncertainty estimation
+
+```{r}
+names(brms_data)
+```
+
+```{r}
+library(R2BayesX)
+gam_fit <- bayesx(status ~C19ORF47+FIGO4 +AGE_AT_INITIAL_PATHOLOGIC_DIAGNOSIS +GRADE_COLLAPSED+
+    sx(time_adj, bs = "bl"),
+  family = "cox",
+  data   =  brms_data,
+  method = "MCMC"
+)
+summary(gam_fit)
+```
+
+```{r}
+gam_bayes <- bayesx(status ~ C19ORF47+FIGO4 +AGE_AT_INITIAL_PATHOLOGIC_DIAGNOSIS +GRADE_COLLAPSED+
+    sx(time_adj, bs = "bl"),
+  family = "cox",
+  data   =  brms_data,
+  method = "REML"
+)
+
+summary(gam_bayes)
+```
+
+```{r}
+
+```
+
+```{r}
+
+
+```
+
+
+# Nomogram
+
+```{r}
+library(survival)
+
+ph_test <- cox.zph(cox_corrected)
+print(ph_test)
+
+```
+
+```{r}
+library(survminer)
+library(ggplot2)
+
+# Simple, clean version for publications
+library(survminer)
+
+ggcoxdiagnostics(cox_corrected, type = "schoenfeld",
+                 font.main = 12, font.x = 11, font.y = 11,
+                 point.size = 2, point.col = "blue", point.alpha = 0.7,
+                 title = "Proportional Hazards Assumption Check") +
+  theme_classic() +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold"),
+        strip.background = element_rect(fill = "pink"),
+        strip.text = element_text(face = "bold"))
+```
+
+```{r}
+
+```
+
+# 
+
+```{r}
+library(survival)
+library(rms)
+library(dplyr)
+# Method 1 - Renaming columns (cleanest approach)
+brms_clean <- brms_data
+
+# Rename variables
+brms_clean$Age <- brms_data$AGE_AT_INITIAL_PATHOLOGIC_DIAGNOSIS
+brms_clean$Tumour_Grade <- brms_data$GRADE_COLLAPSED  # Using underscore for easier handling
+brms_clean$Figo_Stage <- brms_data$FIGO4
+
+# Set up datadist
+dd_clean <- datadist(brms_clean)
+options(datadist = "dd_clean")
+
+# Fit the model with clean names
+cox_rms_clean <- cph(
+  Surv(time_adj, status) ~ C19ORF47 + Figo_Stage + Age + Tumour_Grade,
+  data = brms_clean,
+  x = TRUE, y = TRUE, surv = TRUE, time.inc = 365  # 1-year time point for calibration
+)
+
+# Now you'll get nice output
+summary(cox_rms_clean)
+
+
+```
+
+```{r}
+
+```
+
+
+
+```{r}
+# Survival function from rms
+S <- Survival(cox_rms_clean)
+
+# Define functions that map linear predictor -> survival prob at chosen times
+surv3y <- function(lp) S(3 * 365, lp)   # 3 years
+surv5y <- function(lp) S(5 * 365, lp)   # 5 years
+
+nom <- nomogram(
+  cox_rms_clean,
+  fun = list("3-year survival" = surv3y,
+             "5-year survival" = surv5y),
+  funlabel = "Survival probability",
+  lp = FALSE  # show on original variables scale, not linear predictor
+)
+```
+
+
+
+```{r}
+par(mai = c(0.7, 1.6, 0.6, 0.4),  # bigger left margin, enough top/bottom
+    cex = 0.75)                    # global slight shrink
+
+plot(nom,
+     xfrac    = 0.35,   # more width for labels & scales
+     cex.axis = 0.9,    # smaller tick labels (numbers)
+     cex.var  = 1.5,    # variable names still readable
+     lmgp     = 0.35,    # bring names closer to their axes
+     col.grid = gray(c(0.85, 0.95)))  # optional light grid
+
+mtext("B", side = 3, adj = -0.3, line = 1.5, font = 2, cex = 1.3)
+
+```
+
+```{r}
+
+
+```
+
+
+
+```{r}
+
+```
+
+```{r}
+library(ggplot2)
+
+# Linear predictor for each patient
+brms_clean$risk_lp <- predict(cox_rms_clean, type = "lp")
+
+# Split into low/medium/high (tertiles)
+brms_clean <- brms_clean %>%
+  mutate(
+    risk_group = cut(
+      risk_lp,
+      breaks = quantile(risk_lp, probs = c(0, 1/3, 2/3, 1), na.rm = TRUE),
+      labels = c("Low", "Medium", "High"),
+      include.lowest = TRUE
+    )
+  )
+table(brms_clean$risk_group)
+
+
+```
+
+```{r}
+
+fit_rg <- survfit(Surv(time_adj, status) ~ risk_group, data = brms_clean)
+  
+  # Plot
+ggsurv3 <-  ggsurvplot(fit_rg,
+             data = brms_clean,
+             risk.table = T,
+             pval = T,
+             conf.int = T,
+             title = "F",
+             legend.title = "Risk group",
+             legend.labs = c("Low risk","Medium risk", "High risk"),
+             xlab = "Time since diagnosis (days)",
+             ylab = "Survival Probability",
+             palette = c("#E69F00", "#56B4E9","limegreen"))
+
+
+ggsurv3$plot +
+  theme_minimal() +
+  theme(
+    plot.title      = element_text(face = "bold", size = 16, hjust = 0),  # top-left alignment
+    plot.title.position = "plot",
+    plot.subtitle   = element_text(size = 14, hjust = 0.5, color = "gray40"),
+    axis.title      = element_text(face = "bold"),
+    axis.text.y     = element_text(size = 12),
+    axis.text.x     = element_text(size = 12),
+    panel.grid.major= element_line(color = "grey90"),
+    panel.grid.minor= element_blank(),
+    legend.position = "right",
+    legend.text     = element_text(size = 12),           
+    legend.title    = element_text(size = 12, face = "bold"), 
+    plot.caption    = element_text(size = 9, color = "gray50", hjust = 0.5),
+    plot.background = element_rect(fill = "white", color = NA)
+  )
+
+```
+
+```{r}
+
+
+ggsurv3$table +
+  theme_minimal() +
+  theme(
+    plot.title      = element_text(face = "bold", size = 16, hjust = 0),  # top-left alignment
+    plot.title.position = "plot",
+    plot.subtitle   = element_text(size = 14, hjust = 0.5, color = "gray40"),
+    axis.title      = element_text(face = "bold"),
+    axis.text.y     = element_text(size = 12),
+    axis.text.x     = element_text(size = 12),
+    panel.grid.major= element_line(color = "grey90"),
+    panel.grid.minor= element_blank(),
+    legend.position = "right",
+    legend.text     = element_text(size = 12),           
+    legend.title    = element_text(size = 12, face = "bold"), 
+    plot.caption    = element_text(size = 9, color = "gray50", hjust = 0.5),
+    plot.background = element_rect(fill = "white", color = NA)
+  )
+```
+
+```{r}
+
+```
+
+```{r}
+# Design matrix used by cph
+X <- model.matrix(cox_rms_clean)  # includes intercept; we’ll drop it
+beta <- coef(cox_rms_clean)
+
+# Remove intercept column if present
+if("(Intercept)" %in% colnames(X)) {
+  X <- X[, colnames(X) != "(Intercept)", drop = FALSE]
+}
+
+# Per-patient contribution of each covariate = X_ij * beta_j
+contrib <- sweep(X, 2, beta, FUN = "*")  # 526 x p
+contrib_df <- as.data.frame(contrib)
+contrib_df$id <- seq_len(nrow(contrib_df))
+
+# Long format
+contrib_long <- contrib_df |>
+  tidyr::pivot_longer(
+    cols = -id,
+    names_to = "term",
+    values_to = "contribution"
+  )
+```
+
+```{r}
+ggplot(contrib_long, aes(x = term, y = contribution)) +
+  geom_boxplot() +
+  coord_flip() +
+  labs(
+    x = "",
+    y = "Contribution to linear predictor (log-hazard)",
+    title = "Relative contribution of each prognostic factor"
+  ) +
+  theme_minimal(base_size = 14)
+
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+
+```{r}
+library(survival)
+library(rms)
+library(timeROC)
+library(ggplotify)
+library(ggplot2)
+
+set.seed(299)
+# Assuming 'cox_rms_clean' is defined and has x=TRUE, y=TRUE set in its fit call
+cal3 <- calibrate(
+  cox_rms_clean,
+  cmethod = "hare",
+  method = "boot",
+  u = 3 * 365, # 1095 days
+  m = 30,
+  B = 200
+)
+
+# 1. Create the original base R plot (lines only, no box, axes, or rug)
+p_base <- as.ggplot(~plot(cal3,
+                          lwd = 2,
+                          lty = 1,
+                          col = "steelblue",
+                          subtitles = FALSE,
+                          xlab = "",
+                          ylab = "",
+                          xaxt = "n",
+                          yaxt = "n",
+                          main = "",
+                          bty = "n",
+                          riskdist = FALSE 
+                          ))
+
+# 2. Extract the specific predicted survival probabilities from the model
+time_point <- 3 * 365
+# 3. Add all aesthetics and layers using ggplot2 syntax, including geom_rug()
+p_ggplot <- p_base + 
+  labs(x = "Predicted 1095 Day Survival", 
+       y = "Fraction Surviving 1095 Day",
+       title = "C") +
+  theme_minimal() +
+  coord_cartesian(xlim = c(0.15, 1.0), ylim = c(0.0, 1.0)) +
+  theme(
+    plot.title      = element_text(face = "bold", size = 16, hjust = 0),
+    plot.title.position = "plot",
+    axis.title      = element_text(face = "bold"),
+    axis.text.y     = element_text(size = 12),
+    axis.text.x     = element_text(size = 12),
+    panel.grid.major= element_line(color = "grey90"),
+    panel.grid.minor= element_blank(),
+    legend.position = "right",
+    plot.background = element_rect(fill = "white", color = NA)
+  )
+
+p_ggplot # Display the final single ggplot
+
+```
+
+
+```{r}
+
+```
+
+
+
+```{r}
+
+```
+
+```{r}
+library(survival)
+library(rms)
+library(timeROC)
+library(ggplotify)
+library(ggplot2)
+
+set.seed(299)
+cal5 <- calibrate(
+  cox_rms_clean,
+  cmethod = "hare",
+  method = "boot",
+  u = 5 * 365, 
+  m = 30,
+  B = 200
+)
+
+p_base5 <- as.ggplot(~plot(cal5,
+                          lwd = 2,
+                          lty = 1,
+                          col = "firebrick",
+                          subtitles = FALSE,
+                          xlab = "",
+                          ylab = "",
+                          xaxt = "n",
+                          yaxt = "n",
+                          main = "",
+                          bty = "n" ,
+                          riskdist = FALSE
+                          ))
+
+
+p_ggplot5 <- p_base5 + 
+  labs(x = "Predicted 1825 Day Survival", 
+       y = "Fraction Surviving 1825 Day",
+       title = "D") +
+   theme_minimal() +
+  coord_cartesian(xlim = c(0.15, 1.0), ylim = c(0.0, 1.0)) +
+  theme(
+    plot.title      = element_text(face = "bold", size = 16, hjust = 0),
+    plot.title.position = "plot",
+    axis.title      = element_text(face = "bold"),
+    axis.text.y     = element_text(size = 12),
+    axis.text.x     = element_text(size = 12),
+    panel.grid.major= element_line(color = "grey90"),
+    panel.grid.minor= element_blank(),
+    legend.position = "right",
+    plot.background = element_rect(fill = "white", color = NA)
+  )
+
+p_ggplot5 
+
+```
+
+
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+rcorr.cens(predict(cox_rms_clean), Surv(brms_data$time_adj, brms_data$status))
+
+```
+
+```{r}
+
+```
+
+
+```{r}
+
+lp <- predict(cox_corrected, type = "lp")
+# 3. Time-dependent ROC at 3 and 5 years (in DAYS)
+roc_obj <- timeROC(
+  T      = brms_clean$time_adj,
+  delta  = brms_clean$status,
+  marker = lp,
+  cause  = 1,                 # 1 = event, if that's how 'status' is coded
+  times  = c(3*365, 5*365),   # 3-year and 5-year
+  iid    = TRUE
+)
+
+# 4. Plot ROC curves for 3 and 5 years
+plot(roc_obj, time = 3*365, col = "blue", lwd = 2)
+plot(roc_obj, time = 5*365, col = "red",  lwd = 2, add = TRUE)
+abline(0, 1, lty = 2)
+
+# 5. Add legend with AUCs
+legend("bottomright",
+       legend = c(
+         paste0("3-year AUC = ", round(roc_obj$AUC[1], 3)),
+         paste0("5-year AUC = ", round(roc_obj$AUC[2], 3))
+       ),
+       col = c("blue", "red"), lwd = 2)
+
+```
+
+
+
+```{r}
+
+# Tidy ROC data for ggplot
+roc_df <- bind_rows(
+  data.frame(
+    FP  = roc_obj$FP[,1],
+    TP  = roc_obj$TP[,1],
+    time = "3-year"
+  ),
+  data.frame(
+    FP  = roc_obj$FP[,2],
+    TP  = roc_obj$TP[,2],
+    time = "5-year"
+  )
+)
+
+```
+
+
+```{r}
+AUC3 <- round(roc_obj$AUC[1], 3)
+AUC5 <- round(roc_obj$AUC[2], 3)
+
+
+```
+
+```{r}
+library(ggplot2)
+
+## 1. Extract ROC curves from timeROC object
+roc_df <- rbind(
+  data.frame(
+    time = "3-year",
+    FP   = roc_obj$FP[, 1],
+    TP   = roc_obj$TP[, 1]
+  ),
+  data.frame(
+    time = "5-year",
+    FP   = roc_obj$FP[, 2],
+    TP   = roc_obj$TP[, 2]
+  )
+)
+
+## 2. AUC values
+AUC3 <- round(roc_obj$AUC[1], 3)
+AUC5 <- round(roc_obj$AUC[2], 3)
+
+## 3. ggplot with two AUC labels inside the panel
+ggplot(roc_df, aes(x = FP, y = TP, colour = time)) +
+  geom_line(size = 1.2) +
+  geom_abline(intercept = 0, slope = 1,
+              linetype = 2, colour = "darkred") +
+  scale_colour_manual(values = c("3-year" = "#56B4E9", "5-year" = "#E69F00")) +
+  labs(
+    title    = "E",
+    subtitle = "",
+    x        = "1 - Specificity",
+    y        = "Sensitivity",
+    colour   = "Time horizon"         ,
+  ) +
+  # AUC labels – adjust x/y if you want them elsewhere
+  annotate(
+    "label",
+    x = 0.8, y = 0.25,
+    label = "3-year AUC  = 0.772"
+  ) +
+  annotate(
+    "label",
+    x = 0.8, y = 0.10,
+    label = "5-year AUC = 0.766"
+  ) +
+  theme_minimal() +
+  theme(
+  plot.title      = element_text(face = "bold", size = 16, hjust = 0),
+  plot.title.position = "plot",
+  plot.subtitle   = element_text(size = 14, hjust = 0.5, color = "gray40"),
+  axis.title      = element_text(face = "bold"),
+  axis.text.y     = element_text(size = 12),
+  axis.text.x     = element_text(size = 12),
+  panel.grid.major= element_line(color = "grey90"),
+  panel.grid.minor= element_blank(),
+  legend.position = "right",
+  legend.text     = element_text(size = 12),           
+  legend.title    = element_text(size = 12, face = "bold"), 
+  plot.caption    = element_text(size = 9, color = "gray50", hjust = 0.5),
+  plot.background = element_rect(fill = "white", color = NA)
+)
+
+```
+
+
+```{r}
+
+
+```
+
+
+
+```{r}
+
+```
+
+
+```{r}
+
+
+```
+
+```{r}
+
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+(logfile_content <- bayesx_logfile(gam_fit))
+```

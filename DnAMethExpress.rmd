@@ -1,0 +1,552 @@
+```{r}
+
+BiocManager::install("SummarizedExperiment")
+```
+
+```{r}
+library(TCGAbiolinks)
+library(DESeq2)
+library(tidyverse)
+library(EDASeq)
+library(edgeR)
+library(ConsensusClusterPlus)
+library(survminer)
+library(survival)
+library(ELMER)
+library(sesameData)
+library(sesame)
+library(GenomicInteractions)
+library(xfun)
+library(SummarizedExperiment)
+```
+
+```{r}
+if (!require("BiocManager", quietly = TRUE))
+    install.packages("BiocManager")
+
+BiocManager::install(c("EnsDb.Hsapiens.v86", "ELMER", "sesameData", "sesame", "GenomicRanges", "SummarizedExperiment", "org.Hs.eg.db", "TCGAbiolinks", "DESeq2", "edgeR"))
+```
+
+```{r}
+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
+```
+
+DNA methylation analysis
+
+```{r}
+query.met <- GDCquery(
+    project = "TCGA-UCEC", 
+    data.category = "DNA Methylation", 
+    data.type = "Methylation Beta Value",
+    platform = "Illumina Human Methylation 450"
+)
+```
+
+```{r}
+gc() 
+```
+
+```{r}
+UCEC.met <- GDCprepare(
+    query = query.met,
+    save = TRUE, 
+    save.filename = "UCEC.DNAmet.rda",
+    summarizedExperiment = TRUE
+)
+```
+
+```{r}
+gc() 
+```
+
+Gene expression analysis
+
+```{r}
+query.exp <- GDCquery(
+    project = "TCGA-UCEC",
+    data.category = "Transcriptome Profiling",
+    data.type = "Gene Expression Quantification", 
+    workflow.type = "STAR - Counts"
+)
+```
+
+```{r}
+#GDCdownload(query.exp)
+```
+
+```{r}
+UCEC.exp <- GDCprepare(
+    query = query.exp, 
+    save = TRUE, 
+    save.filename = "UCECExp.rda"
+)
+```
+
+A MultiAssay Experiment 
+
+```{r}
+distal.probes <- get.feature.probe(genome = "hg38", met.platform = "450K")
+```
+
+```{r}
+mae <- createMAE(
+    exp = UCEC.exp, 
+    met = UCEC.met,
+    save = TRUE,
+    linearize.exp = TRUE,
+    filter.probes = distal.probes,
+    save.filename = "mae.rda",
+    met.platform = "450K",
+    genome = "hg38",
+    TCGA = TRUE
+)
+```
+
+Start working here!!!!!
+
+```{r}
+setwd("C:/PhD/Programming/Work/Bioinformatics workflow")
+load("mae.rda")
+
+```
+
+```{r}
+mae <- mae[,!mae$is_ffpe]
+mae
+```
+
+Execution of ELMER to identify probes that are hypomethylated in tumor samples compared to the normal samples.
+
+```{r}
+group.col <- "definition"
+group1 <-  "Primary solid Tumor"
+group2 <- "Solid Tissue Normal"
+dir.out <- "result"
+diff.dir <-  "both" 
+```
+
+```{r}
+diff.meth <- get.diff.meth(
+  data = mae,              # MultiAssayExperiment object
+  group.col = group.col,
+  group1 = group1,
+  group2 = group2,
+  diff.dir = "both",            # ✅ get both hyper and hypo
+  minSubgroupFrac = 0.2,
+  pvalue = 0.01,
+  sig.dif = 0.3,
+  dir.out = dir.out
+)
+
+```
+
+Identify significant probe-gene pairs
+
+```{r}
+nearGenes <- GetNearGenes(
+    data = mae, 
+    probes = diff.meth$probe, 
+    numFlankingGenes = 20 # 10 upstream and 10 dowstream genes
+)
+```
+
+```{r}
+pair <- get.pair(
+    data = mae,
+    group.col = group.col,
+    group1 =  group1,
+    group2 = group2,
+    nearGenes = nearGenes,
+    minSubgroupFrac = 0.4, # % of samples to use in to create groups U/M
+    permu.dir = file.path(dir.out,"permu"),
+    permu.size = 100000, # Please set to 100000 to get significant results
+    raw.pvalue  = 0.05,   
+    Pe = 0.001, # Please set to 0.001 to get significant results
+    filter.probes = TRUE, # See preAssociationProbeFiltering function
+    filter.percentage = 0.05,
+    filter.portion = 0.3,
+    dir.out = dir.out,
+    cores = 1
+)
+
+saveRDS(pair, "pairv.rds")
+```
+
+```{r}
+(pair <- readRDS("pairv.rds"))
+```
+
+```{r}
+library(dplyr)
+
+genes_of_interest <- c("ABHD11-AS1", "MEP1A", "RHOV")
+
+
+filtered_genes <- pair %>%
+  filter(Symbol %in% genes_of_interest) %>%
+  dplyr::select(Probe, GeneID, Symbol)
+
+# View result
+print(filtered_genes)
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+enriched.motif <- get.enriched.motif(
+    data = mae,
+    probes = pair$Probe, 
+    dir.out = dir.out, 
+    min.incidence = 10,
+    lower.OR = 1.1
+)
+```
+
+```{r}
+TF <- get.TFs(
+    data = mae, 
+    group.col = group.col,
+    group1 =  group1,
+    group2 = group2,
+    minSubgroupFrac = 0.4,
+    enriched.motif = enriched.motif,
+    dir.out = dir.out, 
+    cores = 1
+)
+```
+
+```{r}
+
+schematic.plot(mae,
+               group.col = "definition",
+               group1 = "Primary solid Tumor",
+               group2 = "Solid Tissue Normal",
+               pair = pair,
+               byGeneID = "ENSG00000104140",
+               save = TRUE)
+
+```
+
+```{r}
+scatter.plot(
+    data = mae,
+    byProbe = list(probe = c("cg04308167"), numFlankingGenes = 20), 
+    category = "definition",
+    dir.out = "plots",
+    lm = TRUE,
+    correlation = T, # Draw linear regression curve
+    save = TRUE
+) 
+```
+
+```{r}
+scatter.plot(data = mae,
+             byPair = list(probe = c("cg26837766"), gene = c("ENSG00000104140")), 
+             category = "definition", save = TRUE, lm_line = TRUE, correlation = T )
+```
+
+```{r}
+scatter.plot(data = mae,
+             byPair = list(probe = c("cg16043523"), gene = c("ENSG00000112818")), 
+             category = "definition", save = TRUE, lm_line = TRUE, correlation = T )
+```
+
+```{r}
+scatter.plot(data = mae,
+             byPair = list(probe = c("cg02936493"), gene = c("ENSG00000225969")), 
+             category = "definition", save = TRUE, lm_line = TRUE, correlation = T )
+```
+
+```{r}
+colData(mae)
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+#metBoxPlot(data,
+             #group.col = group.col,
+             #group1 = group1,
+             #group2 = group2, 
+             #probe = "cg08258224",
+             #minSubgroupFrac = 0.2, 
+             #diff.dir = "hypo")
+```
+
+```{r}
+scatter.plot(
+    data = mae,
+    byTF = list(
+        TF = c("MEP1A"),
+        probe = enriched.motif[[names(enriched.motif)[1]]]
+    ), 
+    category = "definition",
+    dir.out = "plots",
+    save = TRUE, 
+    correlation = T,
+    lm_line = TRUE
+)
+```
+
+```         
+```
+
+```{r}
+
+mae_filtered <- mae[, colData(mae)$definition %in% c("Primary solid Tumor", "Solid Tissue Normal")]
+
+heatmapPairs(
+  data = mae_filtered, 
+  group.col = "definition",
+  group1 = "Primary solid Tumor", 
+  group2 = "Solid Tissue Normal",
+  pairs = pair,
+  plot.distNearestTSS = F,
+  subset = T,
+  width = 10,
+  height = 4,
+  filename = "heatpair.png"
+)
+
+```
+
+```{r}
+pair_fixed <- pair %>%
+  dplyr::rename(
+    ID = Probe,       # also required by ELMER
+    Side = Sides      # rename "Sides" to "Side"
+  )
+
+heatmapGene(
+  data = mae_filtered, 
+  group.col = "definition",
+  group1 = "Primary solid Tumor", 
+  group2 = "Solid Tissue Normal",
+  pairs = pair_fixed,
+  GeneSymbol = "ABHD11-AS1",
+  scatter.plot = T,
+  width= 5,
+  height = 5
+)
+
+```
+
+```{r}
+mae_filtered <- mae_filtered[, !is.na(colData(mae_filtered)$figo_stage)]
+
+
+colData(mae_filtered)$figo_stage <- as.factor(colData(mae_filtered)$figo_stage)
+
+pair_fixed <- pair %>%
+  dplyr::rename(
+    ID = Probe,       # also required by ELMER
+    Side = Sides      # rename "Sides" to "Side"
+  )
+
+heatmapGene(
+  data = mae_filtered, 
+  group.col = "definition",
+  group1 = "Primary solid Tumor", 
+  group2 = "Solid Tissue Normal",
+  pairs = pair_fixed,
+  GeneSymbol = "RHOV",
+  scatter.plot = T,
+  correlation.method = "pearson",
+  correlation.table = T
+)
+```
+
+```{r}
+
+```
+
+```{r}
+table(colData(mae_filtered)$figo_stage, useNA = "always")
+```
+
+```{r}
+
+
+```
+
+```{r}
+pair_fixed <- pair %>%
+  dplyr::rename(
+    ID = Probe,       # also required by ELMER
+    Side = Sides      # rename "Sides" to "Side"
+  )
+
+heatmapGene(
+  data = mae_filtered, 
+  group.col = "definition",
+  group1 = "Primary solid Tumor", 
+  group2 = "Solid Tissue Normal",
+  pairs = pair_fixed,
+  GeneSymbol = "MEP1A",
+  scatter.plot = T,
+  correlation.method = "pearson",
+  correlation.table = T
+)
+```
+
+```{r}
+table(colData(mae)$definition)
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+nrow(pair)
+```
+
+```{r}
+
+```
+
+```{r}
+#define response variable
+y <- ucec.v$deceased
+
+#define matrix of predictor variables
+x <- data.matrix(ucec.v[, c("figo_stage", "primary_diagnosis", "prior_malignancy" )])
+
+```
+
+```{r}
+library(mice)
+
+#perform k-fold cross-validation to find optimal lambda value
+cv_model <- cv.glmnet(x, y, alpha = 1)
+```
+
+```{r}
+#find optimal lambda value that minimizes test MSE
+best_lambda <- cv_model$lambda.min
+best_lambda
+```
+
+```{r}
+#produce plot of test MSE by lambda value
+plot(cv_model) 
+```
+
+```{r}
+best_model <- glmnet(x, y, alpha = 1, lambda = best_lambda)
+coef(best_model)
+```
+
+\############################################################################################################################################################
+
+```{r}
+
+library(biomaRt)
+
+# Connect to Ensembl (use GRCh38 or GRCh37 depending on your data)
+ensembl <- useEnsembl(biomart = "genes", dataset = "hsapiens_gene_ensembl")
+
+# Genes of interest
+genes <- c("ABHD11-AS1", "MEP1A", "RHOV")
+
+# Query Ensembl
+gene_info <- getBM(
+  attributes = c("hgnc_symbol", "ensembl_gene_id"),
+  filters = "hgnc_symbol",
+  values = genes,
+  mart = ensembl
+)
+
+# View results
+gene_info
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+# SCATTER PLOTS
+
+```{r}
+scatter.plot(data = mae_filtered,
+             byPair = list(probe = c("cg15519237"), gene = c("ENSG00000160392")), 
+             category = "definition", save = F, lm_line = T, correlation = T) 
+
+```
+
+```{r}
+ABDH11 <- scatter.plot(data = mae_filtered,
+             byPair = list(probe = c("cg12620035"), gene = c("ENSG00000106077")), category = "definition",save = TRUE, lm_line = TRUE, correlation = T) 
+
+ABDH11
+```
+
+```{r}
+
+```
+
+```{r}
+ABDH11_as <- scatter.plot(data = mae_filtered,
+             byPair = list(probe = c("cg12620035"), gene = c("ENSG00000225969")), category = "definition",save = TRUE, lm_line = TRUE, correlation = T) 
+
+ABDH11_as
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+POLR3D <- scatter.plot(data = mae_filtered,
+             byPair = list(probe = c("cg05079448"), gene = c("ENSG00000168495")), 
+             category = "definition", save = TRUE, lm_line = TRUE, correlation = T) 
+POLR3D
+```
+
+```{r}
+ELFN1_AS1 <- scatter.plot(data = mae_filtered,
+             byPair = list(probe = c("cg27527798"), gene = c("ENSG00000236081")), 
+             category = "definition", save = TRUE, lm_line = TRUE, correlation = T) 
+ELFN1_AS1
+```
+
+```{r}
+OR2A1_AS1 <- scatter.plot(data = mae_filtered,
+             byPair = list(probe = c("cg19242984"), gene = c("ENSG00000244479")), 
+             category = "definition", save = TRUE, lm_line = TRUE, correlation = T) 
+OR2A1_AS1
+```

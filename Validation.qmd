@@ -1,0 +1,1284 @@
+---
+title: "GEO Validation"
+format: html
+editor: visual
+---
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+
+```
+
+```{r}
+library(cBioPortalData)
+library(dplyr)
+library(stringr)
+library(SummarizedExperiment)
+library(survival)
+library(forcats)
+```
+
+```{r}
+
+```
+
+```{r}
+cbio <- cBioPortal()
+studies <- getStudies(cbio)
+
+ucec_hits <- studies %>%
+  dplyr::filter(str_detect(tolower(name), "cptac") &
+                str_detect(tolower(name), "uter|endometr|ucec"))
+
+ucec_hits[, c("studyId","name")] %>% head(10)
+```
+
+```{r}
+study_id <- ucec_hits$studyId[1]
+study_id
+```
+
+```{r}
+mps <- molecularProfiles(cbio, studyId = study_id)
+sls <- sampleLists(cbio, studyId = study_id)
+
+mps[, c("molecularProfileId","name","molecularAlterationType","datatype")] %>% head(20)
+sls[, c("sampleListId","name")] %>% head(20)
+
+# pick an mRNA expression profile (usually has "MRNA_EXPRESSION")
+mrna_mp <- mps %>%
+  dplyr::filter(tolower(molecularAlterationType) == "mrna_expression") %>%
+  dplyr::slice(1) %>% pull(molecularProfileId)
+
+# pick "all" samples list
+all_sl <- sls %>%
+  dplyr::filter(str_detect(tolower(sampleListId), "all")) %>%
+  dplyr::slice(1) %>% pull(sampleListId)
+
+mrna_mp
+all_sl
+```
+
+```{r}
+
+mps
+
+```
+
+```{r}
+sls
+
+```
+
+```{r}
+
+mrna_mp <- mps %>%
+  dplyr::filter(tolower(molecularAlterationType) == "mrna_expression") %>%
+  dplyr::mutate(.pref = case_when(
+    str_detect(tolower(molecularProfileId), "tpm")  ~ 1,
+    str_detect(tolower(molecularProfileId), "fpkm") ~ 2,
+    TRUE ~ 99
+  )) %>%
+  dplyr::arrange(.pref) %>%
+  dplyr::slice(2) %>%
+  dplyr::pull(molecularProfileId)
+
+mrna_mp
+
+```
+
+```{r}
+
+all_sl <- sls %>%
+  dplyr::mutate(.pref = case_when(
+    sampleListId == "uec_cptac_gdc_mrna_seq_tpm_Zscores" ~ 1,
+    str_detect(tolower(sampleListId), "all") ~ 2,
+    TRUE ~ 99
+  )) %>%
+  dplyr::arrange(.pref) %>%
+  dplyr::slice(1) %>%
+  dplyr::pull(sampleListId)
+
+all_sl
+
+```
+
+```{r}
+
+library(AnnotationDbi)
+library(org.Hs.eg.db)
+
+ens <- "ENSG00000160392"
+
+# Map Ensembl -> Entrez
+map <- AnnotationDbi::select(
+  org.Hs.eg.db,
+  keys = ens,
+  keytype = "ENSEMBL",
+  columns = c("ENTREZID", "SYMBOL", "GENENAME")
+)
+
+map
+```
+
+```{r}
+entrez <- unique(na.omit(map$ENTREZID))[1]
+entrez
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+mae <- try(
+  cBioPortalData(
+    api = cbio,
+    studyId = study_id,
+    molecularProfileIds = mrna_mp,
+    sampleListId = all_sl,
+    genes = as.character(entrez),
+    by = "entrezGeneId"
+  ),
+  silent = TRUE
+)
+
+if (inherits(mae, "try-error")) {
+  mae <- cBioPortalData(
+    api = cbio,
+    studyId = study_id,
+    molecularProfileIds = mrna_mp,
+    sampleListId = all_sl,
+    genes = "C19orf47",
+    by = "hugoGeneSymbol"
+  )
+}
+
+```
+
+```{r}
+
+library(SummarizedExperiment)
+library(dplyr)
+
+se <- experiments(mae)[[1]]
+expr_mat <- assay(se)
+
+expr_df <- data.frame(
+  sampleId = colnames(expr_mat),
+  expr = as.numeric(expr_mat[1, ])
+)
+
+clin_df <- as.data.frame(colData(mae))
+
+vusi <- dplyr::left_join(expr_df, clin_df, by = "sampleId")
+
+names(vusi)
+
+```
+
+```{r}
+
+library(dplyr)
+library(stringr)
+library(survival)
+
+dat2 <- vusi %>%
+  mutate(
+    time = as.numeric(OS_MONTHS),
+    status = case_when(
+      str_detect(tolower(OS_STATUS), "deceased|dead|1") ~ 1,
+      str_detect(tolower(OS_STATUS), "alive|living|0") ~ 0,
+      TRUE ~ NA_real_
+    )
+  ) %>%
+  filter(!is.na(time), !is.na(status), !is.na(expr))
+
+fit_uni <- coxph(Surv(time, status) ~ scale(expr), data = dat2)
+summary(fit_uni)
+
+```
+
+```{r}
+#pkgs <- c("UCSCXenaTools","dplyr","ggplot2","survival","survminer","tibble","stringr","purrr","forcats")
+#to_install <- setdiff(pkgs, rownames(installed.packages()))
+#if(length(to_install)>0) install.packages(to_install)
+
+```
+
+```{r}
+
+```
+
+```{r}
+library(UCSCXenaTools)
+library(dplyr)
+library(stringr)
+library(tibble)
+library(survival)
+library(survminer)
+library(ggplot2)
+library(purrr)
+```
+
+```{r}
+XenaGenerate(subset = XenaHostNames=="tcgaHub") %>% 
+  XenaFilter(filterDatasets = "clinical") %>% 
+  XenaFilter(filterDatasets = "LUAD|LUSC|LUNG") -> df_todo
+
+df_todo
+```
+
+```{r}
+x1 = XenaScan(pattern = 'Blood')
+x2 = XenaScan(pattern = 'LUNG', ignore.case = FALSE)
+
+x1 %>%
+    XenaGenerate()
+```
+
+```{r}
+x2 %>%
+    XenaGenerate()
+```
+
+```{r}
+
+```
+
+```{r}
+
+
+library(UCSCXenaShiny)
+library(dplyr)
+library(purrr)
+library(tibble)
+library(survival)
+library(survminer)
+library(ggplot2)
+library(stringr)
+
+# -------------------------------------------------
+# 1) Get pan-cancer expression for C19ORF47
+# -------------------------------------------------
+# This queries the Toil pan-cancer resource for one gene.
+expr_pan <- query_toil_value_df(identifier = "C19ORF47")
+
+# Inspect once
+glimpse(expr_pan)
+head(expr_pan)
+
+# -------------------------------------------------
+# 2) Get built-in TCGA clinical + survival tables
+# -------------------------------------------------
+cli <- dplyr::full_join(
+  load_data("tcga_clinical"),
+  load_data("tcga_surv"),
+  by = "sample"
+)
+
+glimpse(cli)
+head(cli)
+
+```
+
+```{r}
+expr_pan
+colnames(expr_pan)
+```
+
+```{r}
+cli
+colnames(cli)
+```
+
+```{r}
+
+```
+
+```{r}
+(dat <- expr_pan %>%
+  transmute(
+    sample,
+    primary_site,
+    detailed_category,
+    sample_type,
+    gender_expr = gender,
+    study,
+    expr = as.numeric(expression),
+    unit
+  ) %>%
+  inner_join(cli, by = "sample"))
+```
+
+```{r}
+colnames(dat)
+
+```
+
+```{r}
+dim(dat)
+table(dat$study, useNA = "ifany")[1:10]
+summary(dat$expr)
+```
+
+```{r}
+pan_os <- dat %>%
+  filter(!is.na(OS), !is.na(OS.time), !is.na(expr)) %>%
+  mutate(
+    status = as.numeric(OS),
+    time = as.numeric(OS.time),
+    cancer = study
+  ) %>%
+  filter(!is.na(status), !is.na(time), time > 0)
+
+fit_pan <- coxph(Surv(time, status) ~ expr+age_at_initial_pathologic_diagnosis + strata(cancer), data = pan_os)
+summary(fit_pan)
+```
+
+```{r}
+
+```
+
+```{r}
+pan_os <- pan_os %>%
+  mutate(
+    expr_group = if_else(expr >= median(expr, na.rm = TRUE), "High", "Low"),
+    expr_group = factor(expr_group, levels = c("Low", "High"))
+  )
+
+fit_km_pan <- survfit(Surv(time, status) ~ expr_group, data = pan_os)
+
+km_pan <- ggsurvplot(
+  fit_km_pan,
+  data = pan_os,
+  pval = TRUE,
+  conf.int = TRUE,
+  conf.int.alpha = 0.12,
+  risk.table = F,
+  title = "B",
+  legend.title = "C19ORF47 expression",
+  legend.labs = c("Low", "High"),
+  xlab = "Time (days)",
+  ylab = "Survival probability",
+  palette = c("#56B4E9", "#E69F00"),
+  ggtheme = theme_bw()
+)
+
+km_pan$plot +
+  theme_minimal() +
+  theme(
+    plot.title      = element_text(face = "bold", size = 16, hjust = 0),  # top-left alignment
+    plot.title.position = "plot",
+    plot.subtitle   = element_text(size = 14, hjust = 0.5, color = "gray40"),
+    axis.title      = element_text(face = "bold"),
+    axis.text.y     = element_text(size = 12),
+    axis.text.x     = element_text(size = 12),
+    panel.grid.major= element_line(color = "grey90"),
+    panel.grid.minor= element_blank(),
+    legend.position = "right",
+    legend.text     = element_text(size = 12),           
+    legend.title    = element_text(size = 12, face = "bold"), 
+    plot.caption    = element_text(size = 9, color = "gray50", hjust = 0.5),
+    plot.background = element_rect(fill = "white", color = NA)
+  )
+```
+
+```{r}
+
+```
+
+```{r}
+library(dplyr)
+library(purrr)
+library(tibble)
+library(survival)
+library(stringr)
+
+# make sure cancer variable is defined
+pan_os <- dat %>%
+  filter(!is.na(OS), !is.na(OS.time), !is.na(expr)) %>%
+  mutate(
+    status = as.numeric(OS),
+    time   = as.numeric(OS.time),
+    cancer = type
+  ) %>%
+  filter(!is.na(status), !is.na(time), time > 0)
+
+# function to fit one cox model per cancer
+fit_one_cox <- function(df) {
+  # skip very small or unusable cohorts
+  if (nrow(df) < 30) return(NULL)
+  if (sum(df$status, na.rm = TRUE) < 5) return(NULL)
+  if (length(unique(df$status)) < 2) return(NULL)
+
+  fit <- try(coxph(Surv(time, status) ~ expr, data = df), silent = TRUE)
+  if (inherits(fit, "try-error")) return(NULL)
+
+  s <- summary(fit)
+
+  tibble(
+    cancer_type = unique(df$cancer),
+    n = nrow(df),
+    events = sum(df$status, na.rm = TRUE),
+    coef = unname(s$coef[1, "coef"]),
+    HR = unname(s$coef[1, "exp(coef)"]),
+    lower_95 = unname(s$conf.int[1, "lower .95"]),
+    upper_95 = unname(s$conf.int[1, "upper .95"]),
+    p_value = unname(s$coef[1, "Pr(>|z|)"]),
+    concordance = unname(s$concordance[1])
+  )
+}
+
+# run per cancer
+cox_by_cancer <- pan_os %>%
+  group_by(cancer) %>%
+  group_split() %>%
+  map_dfr(fit_one_cox)
+
+cox_by_cancer
+```
+```{r}
+supp_table <- cox_by_cancer %>%
+  mutate(
+    HR = round(HR, 2),
+    lower_95 = round(lower_95, 2),
+    upper_95 = round(upper_95, 2),
+    CI_95 = paste0(lower_95, "–", upper_95),
+
+    # raw p-value formatting
+    p_value_raw = p_value,
+
+    p_value = case_when(
+      p_value_raw < 0.001 ~ "<0.001",
+      TRUE ~ sprintf("%.3f", p_value_raw)
+    ),
+
+    # FDR adjustment
+    FDR = p.adjust(p_value_raw, method = "BH"),
+
+    FDR = case_when(
+      FDR < 0.001 ~ "<0.001",
+      TRUE ~ sprintf("%.3f", FDR)
+    ),
+
+    concordance = round(concordance, 3)
+  ) %>%
+  dplyr::select(
+    Cancer_Type = cancer_type,
+    N = n,
+    Events = events,
+    HR,
+    `95% CI` = CI_95,
+    `p-value` = p_value,
+    `FDR-adjusted p-value` = FDR,
+    `C-index` = concordance
+  ) %>%
+  arrange(Cancer_Type)
+
+supp_table
+```
+
+```{r}
+library(flextable)
+library(officer)
+
+# Use the formatted supp_table
+ft <- flextable(supp_table) %>%
+  theme_booktabs() %>%
+  autofit() %>%
+  fontsize(size = 10, part = "all") %>%
+  bold(part = "header") %>%
+  align(align = "center", part = "all") %>%
+  
+  # BOLD SIGNIFICANT P-VALUES (p < 0.05)
+  # We use sub("<", "", ...) to handle the "<0.001" cases for numeric comparison
+  bold(
+    i = ~ as.numeric(sub("<", "", `p-value`)) < 0.05, 
+    j = "p-value"
+  ) %>%
+  
+  # Optional: Bold the Cancer_Type for significant rows to make them stand out
+  bold(
+    i = ~ as.numeric(sub("<", "", `FDR-adjusted p-value`)) < 0.05, 
+    j = "FDR-adjusted p-value"
+  ) %>%
+  
+  add_footer_lines(
+    values = c(
+      "Hazard ratios were estimated using univariable Cox proportional hazards models with C19ORF47 expression treated as a continuous predictor within each cancer type. P-values were adjusted for multiple testing using the Benjamini–Hochberg false discovery rate (FDR). Cohorts with limited sample size or low event counts (e.g., PCPG, PRAD, THYM) yielded unstable estimates with wide confidence intervals and should be interpreted with caution. This analysis is intended to provide cross-cancer context rather than formal external validation."
+    )
+  )
+
+# View the table
+ft
+```
+
+```{r}
+
+```
+
+```{r}
+save_as_docx(
+  "Supplementary Table S3. Cancer-specific Cox proportional hazards models for C19ORF47 across TCGA pan-cancer cohorts." = ft,
+  path = "Supplementary_Table_PanCancer_C19ORF47.docx"
+)
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+
+
+
+
+
+
+
+
+
+```{r}
+
+```
+
+```{r}
+forest_pan <- ggplot(cox_by_cancer, aes(x = HR, y = fct_reorder(cancer, HR))) +
+  geom_point() +
+  geom_errorbarh(aes(xmin = lower, xmax = upper),
+    height = 0.18,
+    color = "blue") +
+  geom_point(
+    color = "firebrick",
+    size = 2.8
+  ) +
+  geom_vline(
+    xintercept = 1,
+    linetype = "dashed",
+    color = "firebrick"
+  )  +
+  scale_x_log10() +
+  labs(
+    x = "Hazard ratio (log scale)",
+    y = "Cancer type",
+    title = "A"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title      = element_text(face = "bold", size = 16, hjust = 0),  # top-left alignment
+    plot.title.position = "plot",
+    plot.subtitle   = element_text(size = 14, hjust = 0.5, color = "gray40"),
+    axis.title      = element_text(face = "bold"),
+    axis.text.y     = element_text(size = 12),
+    axis.text.x     = element_text(size = 12),
+    panel.grid.major= element_line(color = "grey90"),
+    panel.grid.minor= element_blank(),
+    legend.position = "right",
+    legend.text     = element_text(size = 12),           
+    legend.title    = element_text(size = 12, face = "bold"), 
+    plot.caption    = element_text(size = 9, color = "gray50", hjust = 0.5),
+    plot.background = element_rect(fill = "white", color = NA)
+  )
+
+forest_pan
+```
+
+```{r}
+
+
+```
+
+```{r}
+library(ggplot2)
+library(dplyr)
+library(forcats)
+
+forest_pan_df <- cox_by_cancer %>%
+  mutate(
+    cancer = fct_reorder(cancer, HR),
+    p_label = case_when(
+      p < 0.001 ~ paste0("p = ", signif(p, 2), " ***"),
+      p < 0.01  ~ paste0("p = ", signif(p, 2), " **"),
+      p < 0.05  ~ paste0("p = ", signif(p, 2), " *"),
+      TRUE      ~ paste0("p = ", signif(p, 2))
+    ),
+    label_x = pmin(upper * 1.05, max(upper, na.rm = TRUE) * 0.98)
+  )
+
+forest_pan <- ggplot(forest_pan_df, aes(x = HR, y = cancer)) +
+  geom_errorbarh(
+    aes(xmin = lower, xmax = upper),
+    height = 0.18,
+    color = "blue"
+  ) +
+  geom_point(
+    color = "red",
+    size = 2.8
+  ) +
+  geom_vline(
+    xintercept = 1,
+    linetype = "dashed",
+    color = "red"
+  ) +
+  geom_text(
+    aes(x = label_x, label = p_label),
+    hjust = 0,
+    size = 4
+  ) +
+  scale_x_log10(
+    breaks = c(0.5, 1, 2, 5, 10),
+    labels = c("0.5", "1.0", "2.0", "5.0", "10.0")
+  ) +
+  coord_cartesian(xlim = c(min(forest_pan_df$lower, na.rm = TRUE) * 0.9,
+                           max(forest_pan_df$upper, na.rm = TRUE) * 1.25)) +
+  labs(
+    x = "Hazard Ratio (log scale)",
+    y = "Cancer type",
+    title = "A"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(face = "bold", size = 18, hjust = 0),
+    plot.title.position = "plot",
+    axis.title = element_text(face = "bold", size = 13),
+    axis.text.y = element_text(size = 12),
+    axis.text.x = element_text(size = 12),
+    panel.grid.major.y = element_line(color = "grey85"),
+    panel.grid.major.x = element_line(color = "grey90"),
+    panel.grid.minor = element_blank(),
+    legend.position = "none",
+    plot.background = element_rect(fill = "white", color = NA)
+  )
+
+forest_pan
+```
+
+```{r}
+
+```
+
+```{r}
+pan_dss <- dat %>%
+  filter(!is.na(DSS), !is.na(DSS.time), !is.na(expr)) %>%
+  mutate(
+    status = as.numeric(DSS),
+    time = as.numeric(DSS.time),
+    cancer = study
+  ) %>%
+  filter(!is.na(status), !is.na(time), time > 0)
+
+fit_pan_dss <- coxph(Surv(time, status) ~ expr + strata(cancer), data = pan_dss)
+summary(fit_pan_dss)
+```
+
+```{r}
+
+```
+
+```{r}
+pan_pfi <- dat %>%
+  filter(!is.na(PFI), !is.na(PFI.time), !is.na(expr)) %>%
+  mutate(
+    status = as.numeric(PFI),
+    time = as.numeric(PFI.time),
+    cancer = study
+  ) %>%
+  filter(!is.na(status), !is.na(time), time > 0)
+
+fit_pan_pfi <- coxph(Surv(time, status) ~ expr + strata(cancer), data = pan_pfi)
+summary(fit_pan_pfi)
+```
+
+
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```

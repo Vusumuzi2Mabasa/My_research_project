@@ -1,0 +1,788 @@
+---
+title: "NEw"
+format: revealjs
+editor: visual
+---
+
+```{r}
+setwd("D:/PhD/Programming/Work/Bioinformatics workflow/GDCdata/TCGA-UCEC")
+library(TCGAbiolinks)
+library(DESeq2)
+library(tidyverse)
+library(EDASeq)
+library(edgeR)
+library(ConsensusClusterPlus)
+library(survminer)
+library(survival)
+library(ELMER)
+library(sesameData)
+library(sesame)
+library(GenomicInteractions)
+library(dplyr)
+library(ComplexHeatmap)
+library(circlize)
+library(grid)
+```
+
+```{r}
+setwd("D:/PhD/Programming/Work/Bioinformatics workflow")
+load("mae.rda")
+
+mae
+```
+
+```{r}
+group.col <- "definition"
+group1 <-  "Primary solid Tumor"
+group2 <- "Solid Tissue Normal"
+dir.out <- "result"
+diff.dir <-  "both" 
+```
+
+```{r}
+mae <- mae[,!mae$is_ffpe]
+mae
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+(pairs_r <- get(load("D:/PhD/Programming/Work/Bioinformatics workflow/result/pair_results.rda")))
+```
+
+```{r}
+#enriched.motif <- get.enriched.motif(
+ #   data = mae,
+  #  probes = pair$Probe, 
+   # dir.out = dir.out, 
+    #min.incidence = 10,
+    #lower.OR = 1.1
+#)
+```
+
+```{r}
+mae_filtered <- mae[, colData(mae)$definition %in% c("Primary solid Tumor", "Solid Tissue Normal")]
+
+```
+
+
+
+
+```{r}
+
+```
+
+```{r}
+library(readr)
+library(dplyr)
+library(ggplot2)
+
+# adjust path if needed
+(df <- read_csv("getMethdiff.both.probes.significant.csv"))
+
+# Take a quick look at the column names
+#names(df)
+
+```
+
+```{r}
+
+library(readr)
+library(dplyr)
+
+setwd("D:/PhD/Programming/Work/Bioinformatics workflow/result")
+
+
+pair_df <- read_csv("D:/PhD/Programming/Work/Bioinformatics workflow/result/getPair..all.pairs.statistic.csv")
+
+glimpse(pair_df)
+
+
+```
+
+```{r}
+
+library(dplyr)
+library(ggplot2)
+
+pair_df2 <- pair_df %>%
+  mutate(
+    # Make distance signed: upstream = negative, downstream = positive
+    signed_dist = ifelse(Sides == "upstream", -Distance, Distance),
+    neg_log10_p = -log10(Raw.p)
+  )
+
+ggplot(pair_df2,
+       aes(x = signed_dist,
+           y = neg_log10_p,
+           colour = Sides)) +
+  geom_point(alpha = 0.7, size = 1.2) +
+  scale_x_continuous(labels = scales::comma) +
+  labs(
+    title = "Genomic distribution of probe–gene pairs (ELMER)",
+    x = "Distance to TSS (bp, upstream negative, downstream positive)",
+    y = expression(-log[10]("Raw p-value")),
+    colour = "Side of TSS"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    plot.title = element_text(face = "bold", hjust = 0.5)
+  )
+
+```
+
+```{r}
+ggplot(pair_df2, aes(x = signed_dist, fill = Sides)) +
+  geom_histogram(bins = 50, alpha = 0.7, position = "identity") +
+  scale_x_continuous(labels = scales::comma) +
+  labs(
+    title = "Distance distribution of methylation probes linked to target genes",
+    x = "Distance to TSS (bp)",
+    y = "Count",
+    fill = "Side of TSS"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    plot.title = element_text(face = "bold", hjust = 0.5)
+  )
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+
+```{r}
+library(dplyr)
+library(ggplot2)
+
+df <- pairs_r%>%
+  mutate(
+    neg_log10_Pe = -log10(Pe),
+    signed_dist = ifelse(Sides %in% c("L1","L2","L3","L4","L5","L6","L7"),
+                         -Distance,   # upstream bins
+                         Distance)    # downstream bins
+  )
+
+```
+
+```{r}
+df <- df %>%
+  mutate(neg_log10_rawp = -log10(Raw.p))
+
+ggplot(df,
+       aes(x = signed_dist,
+           y = neg_log10_rawp,
+           color = Sides)) +
+  geom_point(alpha = 0.8, size = 1.5) +
+  labs(
+    title = "Probe–Gene Associations (Raw p-values)",
+    x = "Distance to TSS (bp)",
+    y = expression(-log[10]("Raw p-value")),
+    color = "Bin"
+  ) +
+  theme_minimal()
+
+
+```
+
+
+```{r}
+
+```
+
+```{r}
+
+
+```
+
+```{r}
+
+
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+
+```{r}
+ 
+```
+
+
+```{r}
+pairs_r
+```
+
+
+
+```{r}
+mae_filtered
+```
+
+```{r}
+```
+
+
+
+
+```{r}
+
+```
+
+
+```{r}
+# Extract the data manually and create custom plot
+library(ggplot2)
+
+# Get methylation and expression data
+met_data <- getMet(data = mae_filtered)
+exp_data <- getExp(data = mae_filtered)
+
+# Extract specific probe and gene
+probe_data <- assay(met_data["cg15519237", ])
+gene_data <- assay(exp_data["ENSG00000160392", ])
+
+# Create data frame for plotting
+plot_df <- data.frame(
+    methylation = as.numeric(probe_data),
+    expression = as.numeric(gene_data),
+    definition = colData(mae_filtered)$definition
+)
+
+# Calculate correlation
+cor_test <- cor.test(plot_df$methylation, plot_df$expression, method = "spearman")
+
+# Define correlation label for annotation
+cor_label <- paste("Spearman r =", round(cor_test$estimate, 2), "\np =", signif(cor_test$p.value, 2))
+
+# Create custom scatter plot with manual colors
+ggplot(plot_df, aes(x = methylation, y = expression, color = definition)) +
+    geom_point() +
+    geom_smooth(method = "lm", se = TRUE) +
+    annotate("text", x = Inf, y = Inf, 
+             label = cor_label, hjust = 1.1, vjust = 1.1, size = 4) +
+    labs(title = "E",
+         x = "Methylation Beta Value (cg15519237)", 
+         y = "Gene Expression (ENSG00000160392)") +
+    scale_color_manual(values = c("Primary solid Tumor" = "lightblue", "Solid Tissue Normal" = "firebrick")) +  # Customize colors here
+  theme_minimal() +
+  theme(
+  plot.title      = element_text(face = "bold", size = 16, hjust = 0),
+  plot.title.position = "plot",
+  plot.subtitle   = element_text(size = 14, hjust = 0.5, color = "gray40"),
+  axis.title      = element_text(face = "bold"),
+  axis.text.y     = element_text(size = 12),
+  axis.text.x     = element_text(size = 12),
+  panel.grid.major= element_line(color = "grey90"),
+  panel.grid.minor= element_blank(),
+  legend.position = "right",
+  legend.text     = element_text(size = 12),           
+  legend.title    = element_text(size = 12, face = "bold"), 
+  plot.caption    = element_text(size = 9, color = "gray50", hjust = 0.5),
+  plot.background = element_rect(fill = "white", color = NA)
+)
+
+```
+
+```{r}
+
+```
+
+
+```{r}
+library(ggplot2)
+
+# 1. Extract methylation & expression
+met_data  <- getMet(mae_filtered)
+exp_data  <- getExp(mae_filtered)
+
+probe_data <- assay(met_data["cg15519237", ])
+gene_data  <- assay(exp_data["ENSG00000160392", ])
+
+# 2. Build plotting data frame with FIGO stage
+cd <- as.data.frame(colData(mae_filtered))
+```
+
+```{r}
+ggplot(plot_df, aes(x = methylation, y = expression)) +
+  stat_bin2d(bins = 40) +
+  scale_fill_viridis_c(option = "magma", name = "Sample density") +
+  labs(
+    title = "A",
+    x = "Methylation β-value (cg15519237)",
+    y = "Gene expression (C19ORF47)"
+  ) +
+  theme_minimal(base_size = 14) +
+  theme(
+    panel.grid      = element_blank(),
+    plot.title      = element_text(face = "bold", hjust = 0.5),
+    legend.position = "right"
+  )
+
+```
+
+```{r}
+library(ggplot2)
+library(viridis)
+library(dplyr)
+
+# 1. Extract methylation values
+met_data  <- getMet(data = mae_filtered)
+probe_data <- assay(met_data["cg15519237", ])
+
+df_meth <- data.frame(
+  sample     = colnames(met_data),
+  methylation = as.numeric(probe_data),
+  definition  = colData(mae_filtered)$definition
+)
+
+# 2. Order samples by sample type (definition) and then by methylation
+df_meth_long <- df_meth %>%
+  arrange(definition, methylation) %>%
+  mutate(
+    sample = factor(sample, levels = sample)  # preserve this ordered sequence
+  )
+
+# 3. Heatmap clustered by sample type (facet) with viridis scale
+ggplot(df_meth_long, aes(x = sample, y = "cg15519237", fill = methylation)) +
+  geom_tile() +
+  scale_fill_viridis(option = "magma", name = "Beta value") +
+  labs(
+    title = "Methylation Heatmap (cg15519237)",
+    subtitle = "Facets indicate sample type (definition)",
+    x = "Sample",
+    y = "Probe"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    axis.text.x  = element_blank(),
+    axis.ticks.x = element_blank(),
+    panel.grid   = element_blank(),
+    strip.background = element_rect(fill = "black", colour = NA),
+    strip.text = element_text(face = "bold")
+  )
+
+```
+
+```{r}
+
+
+```
+
+
+```{r}
+
+```
+
+```{r}
+library(ComplexHeatmap)
+library(circlize)
+library(viridis)
+
+## 1. Extract methylation and expression for your probe/gene
+met_se  <- getMet(mae_filtered)
+exp_se  <- getExp(mae_filtered)
+
+probe_id <- "cg15519237"
+gene_id  <- "ENSG00000160392"
+
+met_vec <- as.numeric(assay(met_se[probe_id, ]))
+exp_vec <- as.numeric(assay(exp_se[gene_id, ]))
+
+# Put into matrices (ComplexHeatmap expects matrices)
+met_mat <- matrix(met_vec, nrow = 1)
+rownames(met_mat) <- probe_id
+
+exp_mat <- matrix(exp_vec, nrow = 1)
+rownames(exp_mat) <- gene_id
+
+## 2. Prepare sample annotation (sample type / definition)
+definition <- as.character(colData(mae_filtered)$definition)
+names(definition) <- colnames(met_se)
+
+# Order samples by definition (tumour then normal)
+sample_order <- order(definition)
+met_mat <- met_mat[, sample_order, drop = FALSE]
+exp_mat <- exp_mat[, sample_order, drop = FALSE]
+definition <- definition[sample_order]
+
+# Expression as z-score for nicer colour scale
+exp_mat_z <- t(scale(t(exp_mat)))
+
+## 3. Define colours
+group_col <- c(
+  "Primary solid Tumor" = "#228B22",   # dark green
+  "Solid Tissue Normal" = "#AA00FF"    # magenta
+)
+
+meth_col <- colorRamp2(
+  c(0, 0.5, 1),
+  viridis(3, option = "magma")         # β-value scale
+)
+
+expr_col <- colorRamp2(
+  c(-2, 0, 2),
+  viridis(3, option = "magma")        # z-score scale
+)
+
+## 4. Top annotation bar for sample type
+ha <- HeatmapAnnotation(
+  Group = definition,
+  col   = list(Group = group_col),
+  annotation_name_side = "right",
+  show_legend = TRUE
+)
+
+## 5. Build the two heatmaps
+ht_meth <- Heatmap(
+  met_mat,
+  name = "Methylation (β)",
+  col  = meth_col,
+  top_annotation = ha,
+  cluster_columns = FALSE,
+  cluster_rows = FALSE,
+  show_column_names = FALSE,
+  show_row_names = FALSE
+)
+
+ht_expr <- Heatmap(
+  exp_mat_z,
+  name = "Expression (Z-score)",
+  col  = expr_col,
+  cluster_columns = FALSE,
+  cluster_rows = FALSE,
+  show_column_names = FALSE,
+  show_row_names = FALSE
+)
+```
+
+
+```{r}
+(ht_all <- ht_meth %v% ht_expr) 
+
+```
+
+
+
+```{r}
+
+library(ggplot2)
+library(readr)
+library(dplyr)
+
+# Load the CSV
+(df <- read_csv("getMethdiff.both.probes.significant.csv"))
+```
+
+
+```{r}
+
+colnames(df)
+
+```
+
+
+```{r}
+# Rename for clarity
+df <- df %>%
+  dplyr::rename(
+    beta_diff =Primary.solid.Tumor_Minus_Solid.Tissue.Normal,
+    fdr = adjust.p
+  )
+```
+
+
+
+
+```{r}
+# Assign significance labels
+df <- df %>%
+  mutate(Significance = case_when(
+    beta_diff > 0.3 & fdr < 0.01 ~ "Hypermethylated in Tumor",
+    beta_diff < -0.3 & fdr < 0.01 ~ "Hypomethylated in Tumor",
+    TRUE ~ "Not Significant"
+  ))
+
+# Plot
+ggplot(df, aes(x = beta_diff, y = -log10(fdr), color = Significance)) +
+  geom_point(size = 1, alpha = 0.8) +
+  scale_color_manual(
+    values = c(
+      "Hypermethylated in Tumor" = "gold",
+      "Hypomethylated in Tumor" = "turquoise",
+      "Not Significant" = "black"
+    )
+  ) +
+  geom_vline(xintercept = c(-0.3, 0.3), linetype = "dashed") +
+  geom_hline(yintercept = -log10(0.01), linetype = "dashed") +
+  labs(
+    title = "A",
+    x = "DNA Methylation Difference (β-values)",
+    y = expression(-log[10]*"(FDR Adjusted P-values)"),
+    color = NULL
+  ) +
+  theme_minimal() +
+  theme(
+  plot.title      = element_text(face = "bold", size = 16, hjust = 0),
+  plot.title.position = "plot",
+  plot.subtitle   = element_text(size = 14, hjust = 0.5, color = "gray40"),
+  axis.title      = element_text(face = "bold"),
+  axis.text.y     = element_text(size = 12),
+  axis.text.x     = element_text(size = 12),
+  panel.grid.major= element_line(color = "grey90"),
+  panel.grid.minor= element_blank(),
+  legend.position = "right",
+  legend.text     = element_text(size = 12),           
+  legend.title    = element_text(size = 12, face = "bold"), 
+  plot.caption    = element_text(size = 9, color = "gray50", hjust = 0.5),
+  plot.background = element_rect(fill = "white", color = NA)
+)
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+
+```{r}
+library(readr)
+library(ComplexHeatmap)
+library(circlize)
+library(viridis)
+
+
+# 1. Load matched pairs
+sig_pairs <-  read_csv("D:/PhD/Programming/Work/Bioinformatics workflow/result/getPair..pairs.significant.csv")
+
+met_se <- getMet(mae_filtered)
+exp_se <- getExp(mae_filtered)
+
+valid_probes <- intersect(sig_pairs$Probe, rownames(met_se))
+valid_genes  <- intersect(sig_pairs$GeneID, rownames(exp_se))
+
+# Filter down to what we can use
+sig_pairs_filtered <- sig_pairs[
+  sig_pairs$Probe %in% valid_probes &
+  sig_pairs$GeneID %in% valid_genes,
+]
+# 3. Extract methylation and expression matrices
+met_mat <- assay(met_se[sig_pairs_filtered$Probe, ])
+exp_mat <- assay(exp_se[sig_pairs_filtered$GeneID, ])
+
+# 4. Scale expression to Z-scores
+exp_mat_z <- t(scale(t(exp_mat)))
+
+# 5. Order samples by group
+definition <- as.character(colData(mae_filtered)$definition)
+names(definition) <- colnames(met_mat)
+sample_order <- order(definition)
+met_mat <- met_mat[, sample_order]
+exp_mat_z <- exp_mat_z[, sample_order]
+definition <- definition[sample_order]
+```
+
+
+```{r}
+library(MetBrewer)
+# 6. Define colors
+group_col <- c("Primary solid Tumor" = "firebrick", "Solid Tissue Normal" = "gold")
+meth_col <- colorRamp2(c(0, 0.5, 1), met.brewer("Signac")[c(1, 3, 5)])
+expr_col <- colorRamp2(c(-2, 0, 2), met.brewer("Signac")[c(1, 3, 5)])
+
+#  "Hokusai3", "VanGogh2", "Nattier", "Signac", "Isfahan1"
+
+ha <- HeatmapAnnotation(
+  Group = definition,
+  col = list(Group = group_col),
+  annotation_name_side = "right",
+  show_annotation_name = FALSE,
+  show_legend = TRUE
+)
+
+# 7. Build heatmaps
+ht_meth <- Heatmap(
+  met_mat,
+  name = "Methylation (β)",
+  col  = meth_col,
+  top_annotation = ha,
+  cluster_columns = FALSE,
+  cluster_rows = TRUE,
+  show_column_names = FALSE,
+  show_row_names = FALSE
+)
+
+ht_expr <- Heatmap(
+  exp_mat_z,
+  name = "Expression (Z-score)",
+  col  = expr_col,
+  top_annotation = ha,
+  cluster_columns = FALSE,
+  cluster_rows = TRUE,
+  show_column_names = FALSE,
+  show_row_names = FALSE
+)
+```
+
+
+```{r}
+# Draw both together
+draw(ht_meth + ht_expr,
+     heatmap_legend_side = "right",
+     annotation_legend_side = "right")
+grid.text("B", x = unit(0.01, "npc"), y = unit(0.99, "npc"),
+          just = c("left", "top"), gp = gpar(fontsize = 16, fontface = "bold"))
+```
+
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+
+```
+
+```{r}
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+
+```
+
+```{r}
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+
+```{r}
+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
+```

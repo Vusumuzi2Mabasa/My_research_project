@@ -1,0 +1,1058 @@
+---
+title: "RJAGS"
+format: html
+editor: visual
+---
+
+```{r}
+library(TCGAbiolinks)
+library(DESeq2)
+library(tidyverse)
+library(EDASeq)
+library(edgeR)
+library(ConsensusClusterPlus)
+library(survminer)
+library(survival)
+library(ELMER)
+library(sesameData)
+library(sesame)
+library(GenomicInteractions)
+library(skimr)
+library(cmdstanr)
+library(dplyr)
+library(tidyr)
+library(BoomSpikeSlab)
+library(janitor)
+library(brms)
+library(bayesplot)
+library(loo)
+library(rjags)
+library(coda)
+library(rstanarm)
+```
+
+```{r}
+wide_data_clean <- readRDS("wide_data_original.rds")
+wide_data_clean
+```
+
+```{r}
+wide_data_clean1 <- wide_data_clean %>%
+  mutate(
+    status = as.integer(Deceased),  # Convert to 1/0 (required by brms)
+    time = overall_survival
+  ) %>%
+  select(-Deceased, -overall_survival)
+```
+
+```{r}
+min_time <- min(wide_data_clean1$time)
+wide_data_clean1 <- wide_data_clean1 %>%
+  mutate(
+    time_adj = ifelse(time <= 0, time + (abs(min_time) + 1), time)
+  )
+```
+
+```{r}
+wide_data_clean1
+```
+
+# Classical Statistics
+
+```{r}
+names(wide_data_clean1)
+
+```
+
+# Kaplan Meir curves
+
+```{r}
+# Your genes of interest for KM
+genes_of_interest <- c("AC020743.3")
+
+# Loop through genes to generate KM plots
+for (gene in genes_of_interest) {
+  cat("Plotting KM curve for:", gene, "\n")
+  
+  km_data <- wide_data_clean1 %>%
+    select(time_adj, status, all_of(gene)) %>%
+    filter(!is.na(.data[[gene]]))  # remove NAs
+  
+  # Split into high/low groups based on median
+  km_data <- km_data %>%
+    mutate(gene_group = ifelse(.data[[gene]] > median(.data[[gene]], na.rm = TRUE), "High", "Low"))
+  
+  # Fit Kaplan-Meier curve
+  fit <- survfit(Surv(time_adj, status) ~ gene_group, data = km_data)
+  
+  # Plot
+ggsurv1 <-  ggsurvplot(fit,
+             data = km_data,
+             risk.table = F,
+             pval = T,
+             conf.int = T,
+             title = paste("Kaplan-Meier Curve for", gene),
+             legend.labs = c("High Expression", "Low Expression"),
+             xlab = "Time",
+             ylab = "Survival Probability",
+             palette = c("#E69F00", "#56B4E9"))
+}
+
+#ggsurv1$plot <- ggsurv1$plot +
+#  ggplot2::annotate(
+  #  "text",
+  #  x = Inf, y = Inf,
+   # vjust = 1, hjust = 1,
+   # label = "log-HR = 0.062 \n 95%CrI: -0.07:0.18",
+   # size = 5
+  #)
+ggsurv1
+```
+
+```{r}
+# Your genes of interest for KM
+genes_of_interest <- c("POLR3D")
+
+# Loop through genes to generate KM plots
+for (gene in genes_of_interest) {
+  cat("Plotting KM curve for:", gene, "\n")
+  
+  km_data <- wide_data_clean1 %>%
+    select(time_adj, status, all_of(gene)) %>%
+    filter(!is.na(.data[[gene]]))  # remove NAs
+  
+  # Split into high/low groups based on median
+  km_data <- km_data %>%
+    mutate(gene_group = ifelse(.data[[gene]] > median(.data[[gene]], na.rm = TRUE), "High", "Low"))
+  
+  # Fit Kaplan-Meier curve
+  fit1 <- survfit(Surv(time_adj, status) ~ gene_group, data = km_data)
+  
+  # Plot
+ggsurv2 <-  ggsurvplot(fit1,
+             data = km_data,
+             risk.table = F,
+             pval = T,
+             conf.int = T,
+             title = paste("Kaplan-Meier Curve for", gene),
+             legend.labs = c("High Expression", "Low Expression"),
+             xlab = "Time",
+             ylab = "Survival Probability",
+             palette = c("#E69F00", "#56B4E9"))
+}
+
+ggsurv2
+```
+
+```{r}
+# Your genes of interest for KM
+genes_of_interest <- c("AC007016.1")
+
+# Loop through genes to generate KM plots
+for (gene in genes_of_interest) {
+  cat("Plotting KM curve for:", gene, "\n")
+  
+  km_data <- wide_data_clean1 %>%
+    select(time_adj, status, all_of(gene)) %>%
+    filter(!is.na(.data[[gene]]))  # remove NAs
+  
+  # Split into high/low groups based on median
+  km_data <- km_data %>%
+    mutate(gene_group = ifelse(.data[[gene]] > median(.data[[gene]], na.rm = TRUE), "High", "Low"))
+  
+  # Fit Kaplan-Meier curve
+  fit2 <- survfit(Surv(time_adj, status) ~ gene_group, data = km_data)
+  
+  # Plot
+ggsurv3 <-  ggsurvplot(fit2,
+             data = km_data,
+             risk.table = F,
+             pval = T,
+             conf.int = T,
+             title = paste("Kaplan-Meier Curve for", gene),
+             legend.labs = c("High Expression", "Low Expression"),
+             xlab = "Time",
+             ylab = "Survival Probability",
+             palette = c("#E69F00", "#56B4E9"))
+}
+
+
+ggsurv3
+```
+
+```{r}
+# Your genes of interest for KM
+genes_of_interest <- c("C19orf47")
+
+# Loop through genes to generate KM plots
+for (gene in genes_of_interest) {
+  cat("Plotting KM curve for:", gene, "\n")
+  
+  km_data <- wide_data_clean1 %>%
+    select(time_adj, status, all_of(gene)) %>%
+    filter(!is.na(.data[[gene]]))  # remove NAs
+  
+  # Split into high/low groups based on median
+  km_data <- km_data %>%
+    mutate(gene_group = ifelse(.data[[gene]] > median(.data[[gene]], na.rm = TRUE), "High", "Low"))
+  
+  # Fit Kaplan-Meier curve
+  fit3 <- survfit(Surv(time_adj, status) ~ gene_group, data = km_data)
+  
+  # Plot
+ggsurv4 <- ggsurvplot(fit3,
+             data = km_data,
+             risk.table = F,
+             pval = T,
+             conf.int = T,
+             title = "G",
+             legend.title = "C19ORF47 expression",
+             legend.labs = c("High", "Low"),
+             xlab = "Time since diagnosis (days)",
+             ylab = "Survival Probability",
+             palette = c("#E69F00", "#56B4E9"))
+}
+
+ggsurv4$plot +
+  theme_minimal() +
+  theme(
+    plot.title      = element_text(face = "bold", size = 16, hjust = 0),  # top-left alignment
+    plot.title.position = "plot",
+    plot.subtitle   = element_text(size = 14, hjust = 0.5, color = "gray40"),
+    axis.title      = element_text(face = "bold"),
+    axis.text.y     = element_text(size = 12),
+    axis.text.x     = element_text(size = 12),
+    panel.grid.major= element_line(color = "grey90"),
+    panel.grid.minor= element_blank(),
+    legend.position = "right",
+    legend.text     = element_text(size = 12),           
+    legend.title    = element_text(size = 12, face = "bold"), 
+    plot.caption    = element_text(size = 9, color = "gray50", hjust = 0.5),
+    plot.background = element_rect(fill = "white", color = NA)
+  )
+```
+
+```{r}
+# Your genes of interest for KM
+genes_of_interest <- c("AC026462.1")
+
+# Loop through genes to generate KM plots
+for (gene in genes_of_interest) {
+  cat("Plotting KM curve for:", gene, "\n")
+  
+  km_data <- wide_data_clean1 %>%
+    select(time_adj, status, all_of(gene)) %>%
+    filter(!is.na(.data[[gene]]))  # remove NAs
+  
+  # Split into high/low groups based on median
+  km_data <- km_data %>%
+    mutate(gene_group = ifelse(.data[[gene]] > median(.data[[gene]], na.rm = TRUE), "High", "Low"))
+  
+  # Fit Kaplan-Meier curve
+  fit4 <- survfit(Surv(time_adj, status) ~ gene_group, data = km_data)
+  
+  # Plot
+ggsurv5 <- ggsurvplot(fit4,
+             data = km_data,
+             risk.table = F,
+             pval = T,
+             conf.int = T,
+             title = paste("Kaplan-Meier Curve for", gene),
+             legend.labs = c("High Expression", "Low Expression"),
+             xlab = "Time",
+             ylab = "Survival Probability",
+             palette = c("#E69F00", "#56B4E9"))
+}
+
+
+ggsurv5
+```
+
+
+```{r}
+# Your genes of interest for KM
+genes_of_interest <- c("AC139887.1")
+
+# Loop through genes to generate KM plots
+for (gene in genes_of_interest) {
+  cat("Plotting KM curve for:", gene, "\n")
+  
+  km_data <- wide_data_clean1 %>%
+    select(time_adj, status, all_of(gene)) %>%
+    filter(!is.na(.data[[gene]]))  # remove NAs
+  
+  # Split into high/low groups based on median
+  km_data <- km_data %>%
+    mutate(gene_group = ifelse(.data[[gene]] > median(.data[[gene]], na.rm = TRUE), "High", "Low"))
+  
+  # Fit Kaplan-Meier curve
+  fit5 <- survfit(Surv(time_adj, status) ~ gene_group, data = km_data)
+  
+  # Plot
+ggsurv6 <-  ggsurvplot(fit1,
+             data = km_data,
+             risk.table = F,
+             pval = T,
+             conf.int = T,
+             title = paste("Kaplan-Meier Curve for", gene),
+             legend.labs = c("High Expression", "Low Expression"),
+             xlab = "Time",
+             ylab = "Survival Probability",
+             palette = c("#E69F00", "#56B4E9"))
+}
+
+ggsurv6
+```
+
+```{r}
+# Your genes of interest for KM
+genes_of_interest <- c("AL607033.1")
+
+# Loop through genes to generate KM plots
+for (gene in genes_of_interest) {
+  cat("Plotting KM curve for:", gene, "\n")
+  
+  km_data <- wide_data_clean1 %>%
+    select(time_adj, status, all_of(gene)) %>%
+    filter(!is.na(.data[[gene]]))  # remove NAs
+  
+  # Split into high/low groups based on median
+  km_data <- km_data %>%
+    mutate(gene_group = ifelse(.data[[gene]] > median(.data[[gene]], na.rm = TRUE), "High", "Low"))
+  
+  # Fit Kaplan-Meier curve
+  fit6 <- survfit(Surv(time_adj, status) ~ gene_group, data = km_data)
+  
+  # Plot
+ggsurv7 <-  ggsurvplot(fit2,
+             data = km_data,
+             risk.table = F,
+             pval = T,
+             conf.int = T,
+             title = paste("Kaplan-Meier Curve for", gene),
+             legend.labs = c("High Expression", "Low Expression"),
+             xlab = "Time",
+             ylab = "Survival Probability",
+             palette = c("#E69F00", "#56B4E9"))
+}
+
+
+ggsurv7
+```
+
+```{r}
+# Your genes of interest for KM
+genes_of_interest <- c("ARL4C")
+
+# Loop through genes to generate KM plots
+for (gene in genes_of_interest) {
+  cat("Plotting KM curve for:", gene, "\n")
+  
+  km_data <- wide_data_clean1 %>%
+    select(time_adj, status, all_of(gene)) %>%
+    filter(!is.na(.data[[gene]]))  # remove NAs
+  
+  # Split into high/low groups based on median
+  km_data <- km_data %>%
+    mutate(gene_group = ifelse(.data[[gene]] > median(.data[[gene]], na.rm = TRUE), "High", "Low"))
+  
+  # Fit Kaplan-Meier curve
+  fit8 <- survfit(Surv(time_adj, status) ~ gene_group, data = km_data)
+  
+  # Plot
+ggsurv7 <- ggsurvplot(fit3,
+             data = km_data,
+             risk.table = F,
+             pval = T,
+             conf.int = T,
+             title = paste("Kaplan-Meier Curve for", gene),
+             legend.labs = c("High Expression", "Low Expression"),
+             xlab = "Time",
+             ylab = "Survival Probability",
+             palette = c("#E69F00", "#56B4E9"))
+}
+
+ggsurv7
+```
+
+```{r}
+# Your genes of interest for KM
+genes_of_interest <- c("CRELD2")
+
+# Loop through genes to generate KM plots
+for (gene in genes_of_interest) {
+  cat("Plotting KM curve for:", gene, "\n")
+  
+  km_data <- wide_data_clean1 %>%
+    select(time_adj, status, all_of(gene)) %>%
+    filter(!is.na(.data[[gene]]))  # remove NAs
+  
+  # Split into high/low groups based on median
+  km_data <- km_data %>%
+    mutate(gene_group = ifelse(.data[[gene]] > median(.data[[gene]], na.rm = TRUE), "High", "Low"))
+  
+  # Fit Kaplan-Meier curve
+  fit9 <- survfit(Surv(time_adj, status) ~ gene_group, data = km_data)
+  
+  # Plot
+ggsurv8 <- ggsurvplot(fit4,
+             data = km_data,
+             risk.table = F,
+             pval = T,
+             conf.int = T,
+             title = paste("Kaplan-Meier Curve for", gene),
+             legend.labs = c("High Expression", "Low Expression"),
+             xlab = "Time",
+             ylab = "Survival Probability",
+             palette = c("#E69F00", "#56B4E9"))
+}
+
+
+ggsurv8
+```
+
+
+
+```{r}
+# Your genes of interest for KM
+genes_of_interest <- c("EEF1B2P4")
+
+# Loop through genes to generate KM plots
+for (gene in genes_of_interest) {
+  cat("Plotting KM curve for:", gene, "\n")
+  
+  km_data <- wide_data_clean1 %>%
+    select(time_adj, status, all_of(gene)) %>%
+    filter(!is.na(.data[[gene]]))  # remove NAs
+  
+  # Split into high/low groups based on median
+  km_data <- km_data %>%
+    mutate(gene_group = ifelse(.data[[gene]] > median(.data[[gene]], na.rm = TRUE), "High", "Low"))
+  
+  # Fit Kaplan-Meier curve
+  fit10 <- survfit(Surv(time_adj, status) ~ gene_group, data = km_data)
+  
+  # Plot
+ggsurv9 <- ggsurvplot(fit3,
+             data = km_data,
+             risk.table = F,
+             pval = T,
+             conf.int = T,
+             title = paste("Kaplan-Meier Curve for", gene),
+             legend.labs = c("High Expression", "Low Expression"),
+             xlab = "Time",
+             ylab = "Survival Probability",
+             palette = c("#E69F00", "#56B4E9"))
+}
+
+ggsurv9
+```
+
+```{r}
+# Your genes of interest for KM
+genes_of_interest <- c("FAM49B")
+
+# Loop through genes to generate KM plots
+for (gene in genes_of_interest) {
+  cat("Plotting KM curve for:", gene, "\n")
+  
+  km_data <- wide_data_clean1 %>%
+    select(time_adj, status, all_of(gene)) %>%
+    filter(!is.na(.data[[gene]]))  # remove NAs
+  
+  # Split into high/low groups based on median
+  km_data <- km_data %>%
+    mutate(gene_group = ifelse(.data[[gene]] > median(.data[[gene]], na.rm = TRUE), "High", "Low"))
+  
+  # Fit Kaplan-Meier curve
+  fit11 <- survfit(Surv(time_adj, status) ~ gene_group, data = km_data)
+  
+  # Plot
+ggsurv10 <- ggsurvplot(fit4,
+             data = km_data,
+             risk.table = F,
+             pval = T,
+             conf.int = T,
+             title = paste("Kaplan-Meier Curve for", gene),
+             legend.labs = c("High Expression", "Low Expression"),
+             xlab = "Time",
+             ylab = "Survival Probability",
+             palette = c("#E69F00", "#56B4E9"))
+}
+
+
+ggsurv10
+```
+
+
+
+```{r}
+# Your genes of interest for KM
+genes_of_interest <- c("FAM84B")
+
+# Loop through genes to generate KM plots
+for (gene in genes_of_interest) {
+  cat("Plotting KM curve for:", gene, "\n")
+  
+  km_data <- wide_data_clean1 %>%
+    select(time_adj, status, all_of(gene)) %>%
+    filter(!is.na(.data[[gene]]))  # remove NAs
+  
+  # Split into high/low groups based on median
+  km_data <- km_data %>%
+    mutate(gene_group = ifelse(.data[[gene]] > median(.data[[gene]], na.rm = TRUE), "High", "Low"))
+  
+  # Fit Kaplan-Meier curve
+  fit12 <- survfit(Surv(time_adj, status) ~ gene_group, data = km_data)
+  
+  # Plot
+ggsurv11 <-  ggsurvplot(fit1,
+             data = km_data,
+             risk.table = F,
+             pval = T,
+             conf.int = T,
+             title = paste("Kaplan-Meier Curve for", gene),
+             legend.labs = c("High Expression", "Low Expression"),
+             xlab = "Time",
+             ylab = "Survival Probability",
+             palette = c("#E69F00", "#56B4E9"))
+}
+
+ggsurv11
+```
+
+```{r}
+# Your genes of interest for KM
+genes_of_interest <- c("GPR37L1")
+
+# Loop through genes to generate KM plots
+for (gene in genes_of_interest) {
+  cat("Plotting KM curve for:", gene, "\n")
+  
+  km_data <- wide_data_clean1 %>%
+    select(time_adj, status, all_of(gene)) %>%
+    filter(!is.na(.data[[gene]]))  # remove NAs
+  
+  # Split into high/low groups based on median
+  km_data <- km_data %>%
+    mutate(gene_group = ifelse(.data[[gene]] > median(.data[[gene]], na.rm = TRUE), "High", "Low"))
+  
+  # Fit Kaplan-Meier curve
+  fit13 <- survfit(Surv(time_adj, status) ~ gene_group, data = km_data)
+  
+  # Plot
+ggsurv12 <-  ggsurvplot(fit2,
+             data = km_data,
+             risk.table = F,
+             pval = T,
+             conf.int = T,
+             title = paste("Kaplan-Meier Curve for", gene),
+             legend.labs = c("High Expression", "Low Expression"),
+             xlab = "Time",
+             ylab = "Survival Probability",
+             palette = c("#E69F00", "#56B4E9"))
+}
+
+
+ggsurv12
+```
+
+```{r}
+# Your genes of interest for KM
+genes_of_interest <- c("MED11")
+
+# Loop through genes to generate KM plots
+for (gene in genes_of_interest) {
+  cat("Plotting KM curve for:", gene, "\n")
+  
+  km_data <- wide_data_clean1 %>%
+    select(time_adj, status, all_of(gene)) %>%
+    filter(!is.na(.data[[gene]]))  # remove NAs
+  
+  # Split into high/low groups based on median
+  km_data <- km_data %>%
+    mutate(gene_group = ifelse(.data[[gene]] > median(.data[[gene]], na.rm = TRUE), "High", "Low"))
+  
+  # Fit Kaplan-Meier curve
+  fit14 <- survfit(Surv(time_adj, status) ~ gene_group, data = km_data)
+  
+  # Plot
+ggsurv13 <- ggsurvplot(fit3,
+             data = km_data,
+             risk.table = F,
+             pval = T,
+             conf.int = T,
+             title = paste("Kaplan-Meier Curve for", gene),
+             legend.labs = c("High Expression", "Low Expression"),
+             xlab = "Time",
+             ylab = "Survival Probability",
+             palette = c("#E69F00", "#56B4E9"))
+}
+
+ggsurv13
+```
+
+```{r}
+# Your genes of interest for KM
+genes_of_interest <- c("RF00017")
+
+# Loop through genes to generate KM plots
+for (gene in genes_of_interest) {
+  cat("Plotting KM curve for:", gene, "\n")
+  
+  km_data <- wide_data_clean1 %>%
+    select(time_adj, status, all_of(gene)) %>%
+    filter(!is.na(.data[[gene]]))  # remove NAs
+  
+  # Split into high/low groups based on median
+  km_data <- km_data %>%
+    mutate(gene_group = ifelse(.data[[gene]] > median(.data[[gene]], na.rm = TRUE), "High", "Low"))
+  
+  # Fit Kaplan-Meier curve
+  fit15 <- survfit(Surv(time_adj, status) ~ gene_group, data = km_data)
+  
+  # Plot
+ggsurv14 <- ggsurvplot(fit4,
+             data = km_data,
+             risk.table = F,
+             pval = T,
+             conf.int = T,
+             title = paste("Kaplan-Meier Curve for", gene),
+             legend.labs = c("High Expression", "Low Expression"),
+             xlab = "Time",
+             ylab = "Survival Probability",
+             palette = c("#E69F00", "#56B4E9"))
+}
+
+
+ggsurv14
+```
+
+
+
+
+```{r}
+# Your genes of interest for KM
+genes_of_interest <- c("RNU4-41P")
+
+# Loop through genes to generate KM plots
+for (gene in genes_of_interest) {
+  cat("Plotting KM curve for:", gene, "\n")
+  
+  km_data <- wide_data_clean1 %>%
+    select(time_adj, status, all_of(gene)) %>%
+    filter(!is.na(.data[[gene]]))  # remove NAs
+  
+  # Split into high/low groups based on median
+  km_data <- km_data %>%
+    mutate(gene_group = ifelse(.data[[gene]] > median(.data[[gene]], na.rm = TRUE), "High", "Low"))
+  
+  # Fit Kaplan-Meier curve
+  fit16 <- survfit(Surv(time_adj, status) ~ gene_group, data = km_data)
+  
+  # Plot
+ggsurv15 <- ggsurvplot(fit3,
+             data = km_data,
+             risk.table = F,
+             pval = T,
+             conf.int = T,
+             title = paste("Kaplan-Meier Curve for", gene),
+             legend.labs = c("High Expression", "Low Expression"),
+             xlab = "Time",
+             ylab = "Survival Probability",
+             palette = c("#E69F00", "#56B4E9"))
+}
+
+ggsurv15
+```
+
+```{r}
+# Your genes of interest for KM
+genes_of_interest <- c("SLC47A1")
+
+# Loop through genes to generate KM plots
+for (gene in genes_of_interest) {
+  cat("Plotting KM curve for:", gene, "\n")
+  
+  km_data <- wide_data_clean1 %>%
+    select(time_adj, status, all_of(gene)) %>%
+    filter(!is.na(.data[[gene]]))  # remove NAs
+  
+  # Split into high/low groups based on median
+  km_data <- km_data %>%
+    mutate(gene_group = ifelse(.data[[gene]] > median(.data[[gene]], na.rm = TRUE), "High", "Low"))
+  
+  # Fit Kaplan-Meier curve
+  fit17 <- survfit(Surv(time_adj, status) ~ gene_group, data = km_data)
+  
+  # Plot
+ggsurv16 <- ggsurvplot(fit4,
+             data = km_data,
+             risk.table = F,
+             pval = T,
+             conf.int = T,
+             title = paste("Kaplan-Meier Curve for", gene),
+             legend.labs = c("High Expression", "Low Expression"),
+             xlab = "Time",
+             ylab = "Survival Probability",
+             palette = c("#E69F00", "#56B4E9"))
+}
+
+
+ggsurv16
+```
+
+
+```{r}
+# Your genes of interest for KM
+genes_of_interest <- c("SMG7")
+
+# Loop through genes to generate KM plots
+for (gene in genes_of_interest) {
+  cat("Plotting KM curve for:", gene, "\n")
+  
+  km_data <- wide_data_clean1 %>%
+    select(time_adj, status, all_of(gene)) %>%
+    filter(!is.na(.data[[gene]]))  # remove NAs
+  
+  # Split into high/low groups based on median
+  km_data <- km_data %>%
+    mutate(gene_group = ifelse(.data[[gene]] > median(.data[[gene]], na.rm = TRUE), "High", "Low"))
+  
+  # Fit Kaplan-Meier curve
+  fit18 <- survfit(Surv(time_adj, status) ~ gene_group, data = km_data)
+  
+  # Plot
+ggsurv17 <-  ggsurvplot(fit1,
+             data = km_data,
+             risk.table = F,
+             pval = T,
+             conf.int = T,
+             title = paste("Kaplan-Meier Curve for", gene),
+             legend.labs = c("High Expression", "Low Expression"),
+             xlab = "Time",
+             ylab = "Survival Probability",
+             palette = c("#E69F00", "#56B4E9"))
+}
+
+ggsurv17
+```
+
+```{r}
+# Your genes of interest for KM
+genes_of_interest <- c("TARS")
+
+# Loop through genes to generate KM plots
+for (gene in genes_of_interest) {
+  cat("Plotting KM curve for:", gene, "\n")
+  
+  km_data <- wide_data_clean1 %>%
+    select(time_adj, status, all_of(gene)) %>%
+    filter(!is.na(.data[[gene]]))  # remove NAs
+  
+  # Split into high/low groups based on median
+  km_data <- km_data %>%
+    mutate(gene_group = ifelse(.data[[gene]] > median(.data[[gene]], na.rm = TRUE), "High", "Low"))
+  
+  # Fit Kaplan-Meier curve
+  fit19 <- survfit(Surv(time_adj, status) ~ gene_group, data = km_data)
+  
+  # Plot
+ggsurv18 <-  ggsurvplot(fit2,
+             data = km_data,
+             risk.table = F,
+             pval = T,
+             conf.int = T,
+             title = paste("Kaplan-Meier Curve for", gene),
+             legend.labs = c("High Expression", "Low Expression"),
+             xlab = "Time",
+             ylab = "Survival Probability",
+             palette = c("#E69F00", "#56B4E9"))
+}
+
+
+ggsurv18
+```
+
+```{r}
+# Your genes of interest for KM
+genes_of_interest <- c("TNPO3")
+
+# Loop through genes to generate KM plots
+for (gene in genes_of_interest) {
+  cat("Plotting KM curve for:", gene, "\n")
+  
+  km_data <- wide_data_clean1 %>%
+    select(time_adj, status, all_of(gene)) %>%
+    filter(!is.na(.data[[gene]]))  # remove NAs
+  
+  # Split into high/low groups based on median
+  km_data <- km_data %>%
+    mutate(gene_group = ifelse(.data[[gene]] > median(.data[[gene]], na.rm = TRUE), "High", "Low"))
+  
+  # Fit Kaplan-Meier curve
+  fit20 <- survfit(Surv(time_adj, status) ~ gene_group, data = km_data)
+  
+  # Plot
+ggsurv19 <- ggsurvplot(fit3,
+             data = km_data,
+             risk.table = F,
+             pval = T,
+             conf.int = T,
+             title = paste("Kaplan-Meier Curve for", gene),
+             legend.labs = c("High Expression", "Low Expression"),
+             xlab = "Time",
+             ylab = "Survival Probability",
+             palette = c("#E69F00", "#56B4E9"))
+}
+
+ggsurv19
+```
+
+```{r}
+# Your genes of interest for KM
+genes_of_interest <- c("UAP1L1")
+
+# Loop through genes to generate KM plots
+for (gene in genes_of_interest) {
+  cat("Plotting KM curve for:", gene, "\n")
+  
+  km_data <- wide_data_clean1 %>%
+    select(time_adj, status, all_of(gene)) %>%
+    filter(!is.na(.data[[gene]]))  # remove NAs
+  
+  # Split into high/low groups based on median
+  km_data <- km_data %>%
+    mutate(gene_group = ifelse(.data[[gene]] > median(.data[[gene]], na.rm = TRUE), "High", "Low"))
+  
+  # Fit Kaplan-Meier curve
+  fit21 <- survfit(Surv(time_adj, status) ~ gene_group, data = km_data)
+  
+  # Plot
+ggsurv20 <- ggsurvplot(fit4,
+             data = km_data,
+             risk.table = F,
+             pval = T,
+             conf.int = T,
+             title = paste("Kaplan-Meier Curve for", gene),
+             legend.labs = c("High Expression", "Low Expression"),
+             xlab = "Time",
+             ylab = "Survival Probability",
+             palette = c("#E69F00", "#56B4E9"))
+}
+
+
+ggsurv20
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+# Parametric survival modelling 
+
+```{r}
+library(flexsurv)
+(weibull_model <- flexsurvreg(Surv(time_adj, status) ~ C19ORF47+FIGO4 +AGE_AT_INITIAL_PATHOLOGIC_DIAGNOSIS +GRADE_COLLAPSED, data = brms_data, dist = "weibull"))
+
+```
+
+```{r}
+(gompertz_model <- flexsurvreg(Surv(time_adj, status) ~ C19ORF47+FIGO4 +AGE_AT_INITIAL_PATHOLOGIC_DIAGNOSIS +GRADE_COLLAPSED, data = brms_data, dist = "gompertz", inits = c(rate = -6.82328818322342, shape = 0.001)))
+```
+
+```{r}
+
+```
+
+```{r}
+(fit_exp <- flexsurvreg(Surv(time_adj, status) ~ C19ORF47 + FIGO4 + 
+                      AGE_AT_INITIAL_PATHOLOGIC_DIAGNOSIS + GRADE_COLLAPSED,
+                      data = brms_data, dist = "exp"))
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+
+```{r}
+models <- list(
+  Weibull = weibull_model,
+  Gompertz = gompertz_model,
+  Exponenetial=fit_exp
+)
+# Extract AIC
+aic_values <- sapply(models, function(x) x$AIC)
+# Sort and display
+print(sort(aic_values))
+```
+
+```{r}
+# Plot survival curves
+plot(weibull_model, type = "survival", col = "red", main = "Survival Curves", xlab = "Time", ylab = "Survival Probability")
+lines(gompertz_model, type = "survival", col ="blue")
+lines(fit_exp, type = "survival", col ="darkgreen")
+
+legend("bottomleft", legend = names(models), col = c("red", "blue", "darkgreen"), lty = 1)
+
+```
+
+```{r}
+
+
+# Define a time grid for prediction (adjust max time if needed)
+time_grid <- seq(0, max(brms_data$time_adj), length.out = 300)
+
+# Function to extract survival curves
+get_surv_df <- function(model, model_name) {
+  preds <- summary(model, type = "survival", t = time_grid)
+  data.frame(
+    time = time_grid,
+    surv = preds[[1]]$est,  # only works if ~1 model
+    model = model_name
+  )
+}
+
+# Combine all models' predictions
+surv_data <- map2_dfr(models, names(models), get_surv_df)
+
+# Plot using ggplot2
+ggplot(surv_data, aes(x = time, y = surv, color = model)) +
+  geom_line(size = 1) +
+  labs(
+    title = "Parametric Survival Models",
+    x = "Time",
+    y = "Survival Probability",
+    color = "Model"
+  ) +
+  theme_minimal()
+```
+
+```{r}
+# Extract AIC and BIC from all models
+aic_bic_values <- sapply(models, function(model) {
+  c(AIC = model$AIC, BIC = BIC(model))
+})
+
+# Transpose and convert to data frame for easier viewing
+aic_bic_df <- as.data.frame(t(aic_bic_values))
+
+# Sort by AIC (or BIC) if desired
+aic_bic_df_sorted <- aic_bic_df[order(aic_bic_df$AIC), ]
+
+print(aic_bic_df_sorted)
+
+```
+
+```{r}
+# Function to extract hazard for plotting
+get_hazard_df <- function(model, model_name, time_grid) {
+  preds <- summary(model, type = "hazard", t = time_grid)
+  data.frame(
+    time = time_grid,
+    hazard = preds[[1]]$est,
+    model = model_name
+  )
+}
+
+# Time range (adjust as needed)
+time_grid <- seq(0, max(brms_data$time_adj), length.out = 300)
+
+# Build hazard data
+hazard_data <- purrr::map2_dfr(models, names(models), ~get_hazard_df(.x, .y, time_grid))
+
+# Plot
+ggplot(hazard_data, aes(x = time, y = hazard, color = model)) +
+  geom_line(size = 1) +
+  labs(
+    title = "Hazard Functions by Parametric Model",
+    x = "Time",
+    y = "Hazard",
+    color = "Model"
+  ) +
+  theme_minimal() + facet_grid()
+
+```
+
+```{r}
+library(survival)
+library(survminer)
+
+# Function to compute Cox-Snell residuals
+cs_resid <- function(model, data) {
+  H_hat <- -log(summary(model, type = "survival", t = data$time_adj)[[1]]$est)
+  data.frame(cs_resid = H_hat, status = data$status)
+}
+
+# Plot for each model
+for (model_name in names(models)) {
+  model <- models[[model_name]]
+  cs_data <- cs_resid(model, brms_data)
+  km_fit <- survfit(Surv(cs_resid, status) ~ 1, data = cs_data)
+  
+  p <- ggsurvplot(
+    km_fit,
+    conf.int = FALSE,
+    ggtheme = theme_minimal(),
+    title = paste("Cox-Snell Residuals -", model_name),
+    xlab = "Cox-Snell Residual",
+    ylab = "Estimated Survival Function"
+  )
+  
+  # Add theoretical line manually
+  p$plot <- p$plot + 
+    geom_line(data = data.frame(x = cs_data$cs_resid),
+              aes(x = x, y = exp(-x)), 
+              color = "blue", linetype = "dashed")
+  
+  print(p)
+}
+
+
+```
+
+```{r}
+gof_df <- data.frame(
+  Model = names(models),
+  LogLik = sapply(models, function(m) m$loglik),
+  AIC = sapply(models, function(m) m$AIC),
+  BIC = sapply(models, BIC)
+)
+
+gof_df <- gof_df[order(gof_df$AIC), ]
+print(gof_df)
+
+```
+
